@@ -24,3 +24,10 @@
       - "traefik.http.routers.chaudiere-rtr.middlewares=chain-authelia@file"
       - "traefik.http.routers.chaudiere-rtr.service=chaudiere-svc"
       - "traefik.http.services.chaudiere-svc.loadbalancer.server.port=8000"
+      # Manifeste et icônes accessibles sans Authelia : le serveur de Google qui crée l'appli
+      # Android (WebAPK) doit pouvoir les télécharger, sinon Chrome installe un simple raccourci
+      # (icône dans un carré, basse définition). Ils ne contiennent que le nom et les images.
+      - "traefik.http.routers.chaudiere-pwa-rtr.entrypoints=https"
+      - "traefik.http.routers.chaudiere-pwa-rtr.rule=Host(`chaudiere.$DOMAINNAME`) && (Path(`/manifest.webmanifest`) || PathPrefix(`/static/icons/`))"
+      - "traefik.http.routers.chaudiere-pwa-rtr.priority=100"
+      - "traefik.http.routers.chaudiere-pwa-rtr.service=chaudiere-svc"

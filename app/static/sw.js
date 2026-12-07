@@ -7,8 +7,8 @@ self.addEventListener("push", (event) => {
   try { data = event.data ? event.data.json() : {}; } catch (_) { data = { body: event.data && event.data.text() }; }
   event.waitUntil(self.registration.showNotification(data.title || "Chaudière", {
     body: data.body || "",
-    icon: "/static/icon-512.png",
-    badge: "/static/badge-96.png",
+    icon: "/static/icons/icon-512.png",
+    badge: "/static/icons/badge-96.png",
     data: { url: data.url || "/" },
     tag: data.tag,
   }));

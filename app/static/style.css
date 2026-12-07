@@ -131,3 +131,7 @@ pre.json { font-size: 11px; background: var(--card); border-radius: 12px; paddin
 .ico.amber { background: #FEF3C7; color: #B45309; }
 summary::-webkit-details-marker { display: none; }
 .badge svg { vertical-align: -3px; margin-right: 2px; }
+.badge.b-heat { background: #F0FDFA; color: #134E4A; }
+.badge.b-heat svg { color: #0F766E; }
+.badge.b-cool { background: #EFF6FF; color: #1E3A8A; }
+.big-temp { transition: color .4s; }

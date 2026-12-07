@@ -161,7 +161,9 @@ def status(request: Request) -> dict:
             "last_ok": b.last_ok, "latency_ms": b.latency_ms, "requests_per_hour": len(b.requests),
         },
         "ages": ages,
-        "room": {"temp": _round(b.state("sensor", "core:TemperatureState"))},
+        "room": {"temp": _round(b.state("sensor", "core:TemperatureState")), "trend": ctl.room_trend()},
+        "outside": {"temp": _round(ctl.outside.get("temp")),
+                    "fresh": P.is_fresh(ctl.outside.get("ts"), 3 * 3600)},
         "zone": {
             "effective_target": _round(b.state("zone", "core:TargetTemperatureState")),
             "comfort": _round(b.state("zone", "core:ComfortHeatingTargetTemperatureState")),

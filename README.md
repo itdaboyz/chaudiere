@@ -31,7 +31,11 @@ L'image est construite par GitHub Actions à chaque push sur main et publiée su
    docker compose pull chaudiere && docker compose up -d chaudiere
    docker logs -f chaudiere
    ```
-5. Ouvrir `https://chaudiere.<domaine>` (derrière Authelia), puis « Ajouter à l'écran d'accueil » pour l'installer comme une appli.
+5. Ouvrir `https://chaudiere.<domaine>` (derrière Authelia), puis « Installer l'application » dans le menu de Chrome.
+
+Le routeur `chaudiere-pwa-rtr` du compose laisse passer sans Authelia le manifeste et les icônes (rien d'autre) :
+le serveur de Google qui fabrique l'appli Android doit pouvoir les télécharger. Sans lui, Chrome installe un simple
+raccourci (icône dans un carré, floue au lancement).
 
 Les données (base SQLite, clé des notifications) sont dans `$USERDIR/chaudiere`.
 

@@ -28,6 +28,7 @@ const I = {
   pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   palm: '<path d="M3 21h18M12 21V9M12 9c-4 0-7 2-8 5 3-1 5-1 8 0 3-1 5-1 8 0-1-3-4-5-8-5z"/>',
+  flame: '<path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8z"/>',
   spin: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   ski: '<path d="m8 3 4 8 5-5 5 15H2L8 3z"/><path d="M4.14 15.08c2.62-1.57 5.24-1.43 7.86.42 2.74 1.94 5.49 2 8.23.19"/>',
@@ -155,7 +156,7 @@ function healthBadge(st) {
   }
   const age = Math.min(...["zone", "sensor"].map((k) => st.ages[k] ?? 1e9));
   if (st.health === "stale") return `<a href="#/diagnostic" class="badge b-warn"><span class="dot"></span>Données de ${ago(age)}</a>`;
-  return `<a href="#/diagnostic" class="badge b-ok"><span class="dot"></span>À jour · ${ago(age)}</a>`;
+  return `<a href="#/diagnostic" class="badge b-ok"><span class="dot"></span>À jour</a>`;
 }
 
 function dryRunBanner(st) {
@@ -182,9 +183,21 @@ function viewHome() {
   if (ov) note = `<span style="color:var(--violet);font-weight:600">réglée au thermostat</span>`;
   else if (ab) note = "absence";
   else if (p.manual) note = `manuelle jusqu'à ${p.next ? hm(p.next.at) : "—"}`;
+  // Rien à dire quand tout va bien : on ne signale que l'attente ou la panne.
   const status = offline ? `<span class="small" style="color:var(--amber-text);font-weight:600">un changement attendra la connexion</span>`
-    : ov || ab ? "" : confirmed ? `<span class="small" style="color:var(--green)">● confirmé par la chaudière</span>`
-    : st.dry_run ? `<span class="small muted">simulation</span>` : `<span class="small" style="color:var(--amber-text)">en attente de la chaudière</span>`;
+    : ov || ab || confirmed || st.dry_run ? "" : `<span class="small" style="color:var(--amber-text)">en attente de la chaudière</span>`;
+  // État de chauffe déduit de l'écart pièce / consigne (la chaudière n'expose pas l'état du brûleur).
+  const room = st.room.temp;
+  const goal = ab ? ab.temp : ov ? st.zone.derogated_target : p.target;
+  const diff = room != null && goal != null ? room - goal : null;
+  const trend = st.room.trend;
+  const tempColor = diff == null || offline ? "var(--text)" : diff < -1.5 ? "#1D4ED8" : diff < -0.3 ? "#3B82F6" : diff > 0.5 ? "var(--text)" : "var(--accent)";
+  let heatBadge;
+  if (diff == null || !st.zone.heating_on) heatBadge = `<span class="badge b-acc">${esc(profile)}</span>`;
+  else if (diff < -0.2) heatBadge = `<span class="badge b-heat">${svg("flame", 16)}En chauffe${trend != null && trend > 0.05 ? ` · +${num(trend)}°/h` : ""}</span>`;
+  else if (diff > 0.5) heatBadge = `<span class="badge b-cool">${trend != null && trend < -0.05 ? "↘ " : ""}Redescend vers ${deg(goal)}</span>`;
+  else heatBadge = `<span class="badge b-acc">À température</span>`;
+  const outside = st.outside?.temp != null && st.outside.fresh ? ` · dehors ${deg(st.outside.temp)}` : "";
   const profile = { comfort: "Confort", eco: "Éco", derogation: "Thermostat", absence: "Absence", frostprotection: "Hors-gel", manu: "Manuel", stop: "Arrêt" }[st.zone.profile] || st.zone.profile || "—";
   const nextLine = ab ? `${dayName(ab.end_ts * 1000)} ${hm(ab.end_ts * 1000)} → reprise du planning`
     : p.next ? `${hm(p.next.at)} → ${esc(p.next.preset.name)} ${deg(p.next.temp)}` : "—";
@@ -205,10 +218,10 @@ function viewHome() {
   ${banners}
   <div class="card big">
     <div class="row" style="align-items:flex-end">
-      <div><div class="small muted">Thermostat</div>
-        <div class="big-temp ${offline ? "stale" : ""}">${num(st.room.temp)}<small>°</small></div>
+      <div><div class="small muted">Thermostat${outside}</div>
+        <div class="big-temp ${offline ? "stale" : ""}" style="color:${tempColor}">${num(st.room.temp)}<small>°</small></div>
         ${offline ? `<div class="small" style="color:var(--red-text);font-weight:600">il y a ${ago(st.ages.sensor)}</div>` : ""}</div>
-      ${summer ? `<span class="badge b-warn">${svg("sun", 16)}Mode été</span>` : `<span class="badge b-acc">${esc(profile)}</span>`}
+      ${summer ? `<span class="badge b-warn">${svg("sun", 16)}Chauffage coupé</span>` : heatBadge}
     </div>
 ${summer ? `
     <div style="border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center">
@@ -443,7 +456,7 @@ function viewDiag() {
   ${dryRunBanner(st)}
   <div class="card" style="flex-direction:row;justify-content:space-between;font-size:12px;color:var(--muted)">
     <div style="display:flex;flex-direction:column;align-items:center;gap:2px;flex:1"><span>Serveur</span>${ok(true, "OK")}</div>
-    <div style="display:flex;flex-direction:column;align-items:center;gap:2px;flex:1"><span>Cloud</span>${ok(c.cloud, c.cloud ? `${Math.round(c.latency_ms || 0)} ms` : "erreur")}</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:2px;flex:1"><span>Cloud</span>${ok(c.cloud, c.cloud ? `il y a ${ago(Date.now() / 1000 - (c.last_ok || 0))}` : "erreur")}</div>
     <div style="display:flex;flex-direction:column;align-items:center;gap:2px;flex:1"><span>Box</span>${ok(c.gateway, c.gateway ? "en ligne" : "hors ligne")}</div>
   </div>
   ${c.error && !c.cloud ? `<div class="banner err" style="font-size:13px">${esc(c.error)}</div>` : ""}
@@ -523,16 +536,16 @@ function viewSettings() {
     ${item("cloud", "", "Compte Cozytouch", st.connection.cloud ? "connecté" : "déconnecté", `<button class="pill sm" data-act="reconnect">Reconnecter</button>`)}
     ${item("plug", st.dry_run ? "red" : "", "Envoi réel à la chaudière", st.dry_run ? "désactivé : mode simulation" : "activé", sw("live_mode", !st.dry_run, "Envoi réel à la chaudière"))}
   </div>
-  <h2 class="sec">Saison</h2>
+  <h2 class="sec">Été / hiver</h2>
   ${(() => {
     const se = st.season || { mode: "winter", summer_above: 18, winter_below: 15 };
     const b = (v, l) => `<button role="radio" aria-checked="${se.mode === v}" data-act="season" data-v="${v}">${l}</button>`;
     return `<div class="card">
-      <div class="row" style="justify-content:flex-start;gap:12px"><span class="ico amber">${svg("sun")}</span><div class="grow" style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px">Chauffage</span><span class="small muted">l'eau chaude n'est jamais coupée</span></div></div>
-      <div class="seg" role="radiogroup" aria-label="Saison" style="display:grid;grid-template-columns:repeat(3,1fr)">${b("winter", "Hiver")}${b("summer", "Été")}${b("auto", "Auto")}</div>
+      <div class="row" style="justify-content:flex-start;gap:12px"><span class="ico amber">${svg("sun")}</span><div class="grow" style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px">Chauffage des radiateurs</span><span class="small muted">${se.mode === "summer" ? "coupé tout le temps, même s'il fait froid" : se.mode === "auto" ? "coupé ou allumé selon la météo des 3 prochains jours" : "allumé, suit le planning"}. L'eau chaude n'est pas concernée.</span></div></div>
+      <div class="seg" role="radiogroup" aria-label="Saison" style="display:grid;grid-template-columns:repeat(3,1fr)">${b("winter", "Allumé")}${b("summer", "Coupé (été)")}${b("auto", "Auto")}</div>
       ${se.mode === "auto" ? `
-      <div class="row"><span class="small muted" style="flex:1">Été au-dessus de <span class="small">(moyenne sur 3 jours)</span></span><label class="numwrap"><input style="width:2.1ch" inputmode="decimal" aria-label="Seuil été" data-season="summer_above" value="${num(se.summer_above, 0)}"><span class="deg">°</span></label></div>
-      <div class="row"><span class="small muted" style="flex:1">Hiver en dessous de</span><label class="numwrap"><input style="width:2.1ch" inputmode="decimal" aria-label="Seuil hiver" data-season="winter_below" value="${num(se.winter_below, 0)}"><span class="deg">°</span></label></div>
+      <div class="row"><span class="small muted" style="flex:1">Couper au-dessus de <span class="small">(moyenne sur 3 jours)</span></span><label class="numwrap"><input style="width:2.1ch" inputmode="decimal" aria-label="Seuil été" data-season="summer_above" value="${num(se.summer_above, 0)}"><span class="deg">°</span></label></div>
+      <div class="row"><span class="small muted" style="flex:1">Rallumer en dessous de</span><label class="numwrap"><input style="width:2.1ch" inputmode="decimal" aria-label="Seuil hiver" data-season="winter_below" value="${num(se.winter_below, 0)}"><span class="deg">°</span></label></div>
       ${cold.lat == null ? `<span class="small" style="color:var(--red-text)">Renseigne la position pour la météo (en bas de page).</span>` : se.mean3 != null ? `<span class="small muted">Prévu : ${num(se.mean3)}° de moyenne sur les 3 prochains jours.</span>` : ""}` : ""}
     </div>`;
   })()}
@@ -561,7 +574,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`)}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.2.1</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.3</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
@@ -712,7 +725,7 @@ document.addEventListener("click", async (e) => {
     }
     case "season": return act(() => api("/api/season", { method: "PUT", body: { mode: el.dataset.v } }), "Saison enregistrée");
     case "winter":
-      if (!confirm("Rallumer le chauffage ? La saison passe sur Hiver.")) return;
+      if (!confirm("Rallumer le chauffage ? Le réglage Été / hiver passe sur « Allumé ».")) return;
       return act(() => api("/api/season", { method: "PUT", body: { mode: "winter" } }), "Chauffage rallumé");
     case "resend": return act(() => api("/api/resend", { method: "POST" }), "Consigne renvoyée");
     case "reconnect": return act(() => api("/api/reconnect", { method: "POST" }), "Reconnexion en cours");

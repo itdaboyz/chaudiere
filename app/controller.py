@@ -36,6 +36,7 @@ class Controller:
         self._tasks: list[asyncio.Task] = []
         self._kick = asyncio.Event()
         self._mode_warned = False
+        self.room_hist: list[tuple[float, float]] = []  # (ts, °C) de la sonde, 3 dernières heures
         boiler.on(self._on_event)
 
     # ---------------------------------------------------------------- réglages
@@ -156,6 +157,9 @@ class Controller:
                 self.db.log("info", "boiler", f"Défaut {old} disparu")
         if kind == "states" and data["role"] == "sensor":
             t = data["changed"].get("core:TemperatureState", (None, None))[1]
+            if t is not None:
+                now = time.time()
+                self.room_hist = [(ts, v) for ts, v in self.room_hist if now - ts < 3 * 3600] + [(now, float(t))]
             if t is not None and float(t) < 16 and not self.absence():
                 last = self.setting("cold_room_alert_ts", 0)
                 if time.time() - last > 6 * 3600:
@@ -186,6 +190,23 @@ class Controller:
         self.db.log("info", "thermostat", f"Consigne changée au thermostat : {temp} °C · {txt}", ov)
         self.notifier.send("thermostat", "Changement au thermostat", f"{temp} °C, {txt}.")
         self.kick()
+
+    def room_trend(self) -> float | None:
+        """Évolution de la pièce en °C par heure, sur les 45 dernières minutes (None si inconnue)."""
+        cur = self.boiler.state("sensor", "core:TemperatureState")
+        if cur is None or not self.room_hist:
+            return None
+        now = time.time()
+        before = [v for ts, v in self.room_hist if ts <= now - 45 * 60]
+        if not before:
+            first_ts, first_v = self.room_hist[0]
+            if now - first_ts < 20 * 60:
+                return None
+            before = [first_v]
+            span = (now - first_ts) / 3600
+        else:
+            span = 0.75
+        return round((float(cur) - before[-1]) / span, 2)
 
     # ------------------------------------------------------------- planning
     async def reconcile(self, force: bool = False) -> None:
