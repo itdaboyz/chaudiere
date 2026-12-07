@@ -363,9 +363,10 @@ function viewConso() {
 function deviceCard(title, role, rows) {
   const a = S.status.ages[role];
   const stale = S.settings ? S.settings.stale_minutes * 60 : 900;
-  const color = a == null ? "var(--muted)" : a > stale ? "var(--amber-text)" : "var(--green)";
+  // L'âge global est déjà dans la pastille en haut : on ne l'affiche ici que si cet appareil est en retard.
+  const late = a == null || a > stale;
   return `<div class="card" style="gap:0;padding:10px 16px">
-    <div class="row" style="padding-bottom:4px"><b style="font-size:15px">${title}</b><span class="small" style="font-weight:600;color:${color}">● reçu il y a ${ago(a)}</span></div>
+    <div class="row" style="padding-bottom:4px"><b style="font-size:15px">${title}</b>${late ? `<span class="small" style="font-weight:600;color:var(--amber-text)">● ${a == null ? "jamais reçu" : "il y a " + ago(a)}</span>` : ""}</div>
     ${rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`).join("")}</div>`;
 }
 
