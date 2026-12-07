@@ -111,7 +111,7 @@ async function refresh() {
 // --------------------------------------------------------------- routage
 const ROUTES = { "": "accueil", planning: "planning", conso: "conso", diagnostic: "diagnostic", journal: "journal", reglages: "reglages" };
 const currentRoute = () => ROUTES[location.hash.replace(/^#\/?/, "")] || "accueil";
-window.addEventListener("hashchange", () => { window.scrollTo(0, 0); refresh(); });
+window.addEventListener("hashchange", () => { document.getElementById("sheet")?.remove(); window.scrollTo(0, 0); refresh(); });
 
 function renderNav() {
   const r = currentRoute();
@@ -160,7 +160,10 @@ function viewHome() {
   const ab = st.absence && st.absence.start_ts * 1000 <= Date.now() ? st.absence : null;
   let target = S.pending ?? (ov ? st.zone.derogated_target : p.target);
   if (ab) target = ab.temp;
-  const confirmed = !ov && !ab && p.target != null && st.zone.effective_target != null && Math.abs(st.zone.effective_target - p.target) < 0.05;
+  // Confirmé = la chaudière a bien la température du niveau en cours (confort ou éco).
+  // La consigne effective n'est pas comparée : elle peut différer de quelques dixièmes.
+  const written = p.level === "eco" ? st.zone.eco : st.zone.comfort;
+  const confirmed = !ov && !ab && p.target != null && written != null && Math.abs(written - p.target) < 0.05;
   let note = p.slot ? `« ${esc(p.slot.name)} »` : "";
   if (ov) note = `<span style="color:var(--violet);font-weight:600">réglée au thermostat</span>`;
   else if (ab) note = "absence";
@@ -446,8 +449,8 @@ function viewSettings() {
   </div>
   <h2 class="sec">Tarif et données</h2>
   <div class="list">
-    ${item("euro", "", "Prix du gaz", "pour la page Conso", `<label class="small muted" style="display:flex;align-items:center;gap:6px"><input class="field" style="width:76px;text-align:right" inputmode="decimal" aria-label="Prix du gaz en euros par kWh" data-num="gas_price" value="${num(s.gas_price, 3)}">€/kWh</label>`)}
-    ${item("clock", "", "Donnée jugée ancienne après", "pastille orange au-delà", `<label class="small muted" style="display:flex;align-items:center;gap:6px"><input class="field" style="width:56px;text-align:right" inputmode="numeric" aria-label="Minutes" data-num="stale_minutes" value="${s.stale_minutes}">min</label>`)}
+    ${item("euro", "", "Prix du gaz", "pour la page Conso", `<label class="numwrap"><input style="width:5.2ch" inputmode="decimal" aria-label="Prix du gaz en euros par kWh" data-num="gas_price" value="${num(s.gas_price, 3)}"><span>€/kWh</span></label>`)}
+    ${item("clock", "", "Donnée jugée ancienne après", "pastille orange au-delà", `<label class="numwrap"><input style="width:3ch" inputmode="numeric" aria-label="Minutes" data-num="stale_minutes" value="${s.stale_minutes}"><span>min</span></label>`)}
   </div>
   <h2 class="sec">Notifications</h2>
   <div class="list">
@@ -466,7 +469,7 @@ function viewSettings() {
   </div>
   <h2 class="sec">Absence et météo</h2>
   <div class="list">
-    ${item("palm", "", "Relancer le chauffage avant le retour", "", `<label class="small muted" style="display:flex;align-items:center;gap:6px"><input class="field" style="width:48px;text-align:right" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}">h</label>`)}
+    ${item("palm", "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<button class="pill sm" data-act="geo">Ma position</button>`)}
   </div>
   <p class="small muted" style="text-align:center">Chaudière · v0.1</p>`;
@@ -490,7 +493,7 @@ function closeSheet() {
   document.body.style.overflow = "";
 }
 const stepper = (id, value, unit, label, step = 0.5) =>
-  `<div class="row"><span style="font-size:14px;flex:1">${label}</span><div class="row" style="gap:8px"><button class="round sm" aria-label="Moins" data-step="${id}" data-d="-${step}">−</button><span style="min-width:72px;text-align:center"><input class="field num" id="${id}" inputmode="decimal" value="${value}" aria-label="${esc(label)}"> <span class="small">${unit}</span></span><button class="round sm" aria-label="Plus" data-step="${id}" data-d="${step}">+</button></div></div>`;
+  `<div class="row"><span style="font-size:14px;flex:1">${label}</span><div class="row" style="gap:8px"><button class="round sm" aria-label="Moins" data-step="${id}" data-d="-${step}">−</button><label class="numwrap"><input id="${id}" inputmode="decimal" value="${value}" style="width:${String(value).length + 0.1}ch" aria-label="${esc(label)}"><span${unit === "°" ? ' class="deg"' : ""}>${unit}</span></label><button class="round sm" aria-label="Plus" data-step="${id}" data-d="${step}">+</button></div></div>`;
 const val = (id) => parseFloat(String(document.getElementById(id).value).replace(",", "."));
 
 function sheetAbsence() {
@@ -565,8 +568,9 @@ document.addEventListener("click", async (e) => {
     const inp = document.getElementById(el.dataset.step);
     const v = parseFloat(String(inp.value).replace(",", ".")) || 0;
     const step = parseFloat(el.dataset.d);
-    inp.value = String(Math.round((v + step) * 10) / 10).replace(".", ",");
+    inp.value = (Math.round((v + step) * 10) / 10).toFixed(1).replace(".", ",");
     if (el.dataset.step === "ab-days") { inp.value = Math.max(1, Math.min(60, Math.round(v + step))); updateAbsenceSummary(); }
+    inp.style.width = `${inp.value.length + 0.1}ch`;
     return;
   }
   const a = el.dataset.act;
@@ -688,7 +692,10 @@ document.addEventListener("change", async (e) => {
   }
   if (el.id === "ab-time" || el.id === "ab-days") updateAbsenceSummary();
 });
-document.addEventListener("input", (e) => { if (e.target.id === "ab-days") updateAbsenceSummary(); });
+document.addEventListener("input", (e) => {
+  if (e.target.closest(".numwrap") && e.target.id) e.target.style.width = `${Math.max(1, e.target.value.length) + 0.1}ch`;
+  if (e.target.id === "ab-days") updateAbsenceSummary();
+});
 
 async function saveSetting(body) {
   try {

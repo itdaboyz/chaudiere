@@ -55,8 +55,8 @@ h2.sec { margin: 6px 4px 0; font-size: 13px; font-weight: 600; color: var(--mute
 .banner.acc { background: var(--accent-bg); color: var(--accent-text); border: 2px solid var(--accent); }
 .banner.info { background: #EFF6FF; color: #1E3A8A; font-size: 12px; padding: 10px 12px; border-radius: 12px; }
 
-.big-temp { font-size: 64px; font-weight: 600; line-height: 1; letter-spacing: -2px; }
-.big-temp small { font-size: 28px; }
+.big-temp { font-size: 64px; font-weight: 600; line-height: 1; letter-spacing: -2px; display: flex; align-items: flex-start; }
+.big-temp small { font-size: 30px; line-height: 1; margin: 4px 0 0 2px; letter-spacing: 0; }
 .setpoint { text-align: center; }
 .setpoint .v { font-size: 30px; font-weight: 700; }
 .stale { color: #8A857E; }
@@ -121,3 +121,10 @@ nav.tabs .count { position: absolute; top: 0; right: 14px; min-width: 16px; heig
 .toast.err { background: var(--red); }
 .empty { text-align: center; color: var(--muted); font-size: 14px; padding: 24px 8px; }
 pre.json { font-size: 11px; background: var(--card); border-radius: 12px; padding: 12px; overflow: auto; }
+
+/* Champ numérique avec son unité dans la même pilule : « 12,0 ° », « 7 jours ». */
+.numwrap { display: inline-flex; align-items: baseline; justify-content: center; gap: 3px; min-height: 40px; padding: 0 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); cursor: text; }
+.numwrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15,118,110,.15); }
+.numwrap input { width: 3.2ch; min-width: 1.5ch; border: 0; outline: 0; padding: 0; background: none; font: inherit; font-size: 16px; font-weight: 600; text-align: right; line-height: 40px; }
+.numwrap span { font-size: 14px; color: var(--muted); }
+.numwrap span.deg { font-size: 16px; font-weight: 600; color: var(--text); margin-left: -3px; }
