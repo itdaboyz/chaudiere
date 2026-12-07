@@ -1,0 +1,26 @@
+# Bloc à ajouter dans la section services: de votre docker-compose.
+# Le dépôt est cloné dans ./chaudiere à côté du docker-compose.yml.
+  chaudiere:
+    container_name: chaudiere
+    build: ./chaudiere
+    restart: unless-stopped
+    networks:
+      - t2_proxy
+    security_opt:
+      - no-new-privileges:true
+    user: $PUID:$PGID
+    volumes:
+      - $USERDIR/chaudiere:/data
+    environment:
+      - TZ=$TZ
+      - COZY_USER=$COZY_USER
+      - COZY_PASS=$COZY_PASS
+      - DRY_RUN=${CHAUDIERE_DRY_RUN:-true}
+      - VAPID_SUBJECT=${CHAUDIERE_VAPID_SUBJECT:-mailto:chaudiere@example.org}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.chaudiere-rtr.entrypoints=https"
+      - "traefik.http.routers.chaudiere-rtr.rule=Host(`chaudiere.$DOMAINNAME`)"
+      - "traefik.http.routers.chaudiere-rtr.middlewares=chain-authelia@file"
+      - "traefik.http.routers.chaudiere-rtr.service=chaudiere-svc"
+      - "traefik.http.services.chaudiere-svc.loadbalancer.server.port=8000"

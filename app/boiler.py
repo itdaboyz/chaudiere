@@ -1,0 +1,233 @@
+"""État de la chaudière, boucle d'événements et envoi des commandes.
+
+Toutes les valeurs reçues sont gardées en mémoire avec l'heure de réception par appareil.
+Les commandes passent par `send()`, qui les journalise et respecte le mode simulation.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from typing import Any, Awaitable, Callable
+
+from .backend import BackendEvent, DeviceInfo
+from .db import DB
+
+log = logging.getLogger(__name__)
+
+Listener = Callable[[str, dict[str, Any]], Awaitable[None] | None]
+
+
+class Boiler:
+    def __init__(self, backend, db: DB, dry_run: bool, poll_seconds: float = 5.0):
+        self.backend = backend
+        self.db = db
+        self.dry_run = dry_run
+        self.poll_seconds = poll_seconds
+        self.devices: dict[str, DeviceInfo] = {}  # rôle -> appareil
+        self._by_url: dict[str, DeviceInfo] = {}
+        self.received: dict[str, float] = {}  # rôle -> dernier message reçu
+        self.connected = False
+        self.gateway_online = True
+        self.last_error: str | None = None
+        self.last_ok: float | None = None
+        self.started_at = time.time()
+        self.latency_ms: float | None = None
+        self.requests: list[float] = []  # horodatage des appels cloud (pour le compteur /h)
+        self._listeners: list[Listener] = []
+        self._task: asyncio.Task | None = None
+        self._stop = asyncio.Event()
+
+    # ------------------------------------------------------------------ outils
+    def on(self, listener: Listener) -> None:
+        """Abonne une fonction aux changements : listener(kind, data)."""
+        self._listeners.append(listener)
+
+    async def _emit(self, kind: str, data: dict[str, Any]) -> None:
+        for fn in self._listeners:
+            try:
+                res = fn(kind, data)
+                if asyncio.iscoroutine(res):
+                    await res
+            except Exception:  # noqa: BLE001
+                log.exception("listener %s", kind)
+
+    def state(self, role: str, name: str, default: Any = None) -> Any:
+        dev = self.devices.get(role)
+        if not dev:
+            return default
+        return dev.states.get(name, default)
+
+    def age(self, role: str) -> float | None:
+        ts = self.received.get(role)
+        return None if ts is None else time.time() - ts
+
+    def _count_request(self) -> None:
+        now = time.time()
+        self.requests = [t for t in self.requests if now - t < 3600] + [now]
+
+    # --------------------------------------------------------------- démarrage
+    async def connect(self) -> None:
+        t0 = time.time()
+        self._count_request()
+        devices = await self.backend.start()
+        self.latency_ms = (time.time() - t0) * 1000
+        now = time.time()
+        self.devices = {}
+        for d in devices:
+            if d.role != "other":
+                self.devices[d.role] = d
+                self.received[d.role] = now
+        self._by_url = {d.url: d for d in self.devices.values()}
+        self.connected = True
+        self.last_ok = now
+        self.last_error = None
+        missing = {"zone", "sensor", "boiler", "dhw"} - set(self.devices)
+        self.db.log("info", "connection", f"Connecté à Cozytouch · {len(self.devices)} appareils reconnus",
+                    {"manquants": sorted(missing)} if missing else None)
+        await self._emit("connected", {})
+
+    def start(self) -> None:
+        self._task = asyncio.get_running_loop().create_task(self._run())
+
+    async def stop(self) -> None:
+        self._stop.set()
+        if self._task:
+            self._task.cancel()
+        await self.backend.close()
+
+    async def _run(self) -> None:
+        backoff = 10
+        last_refresh = 0.0
+        while not self._stop.is_set():
+            try:
+                if not self.connected:
+                    await self.connect()
+                    backoff = 10
+                t0 = time.time()
+                self._count_request()
+                events = await self.backend.fetch_events()
+                self.latency_ms = (time.time() - t0) * 1000
+                self.last_ok = time.time()
+                for e in events:
+                    await self._handle(e)
+                if time.time() - last_refresh > 600:
+                    await self.refresh_all(quiet=True)
+                    last_refresh = time.time()
+                await asyncio.sleep(self.poll_seconds)
+            except asyncio.CancelledError:
+                return
+            except Exception as exc:  # noqa: BLE001
+                was = self.connected
+                self.connected = False
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                log.warning("cloud: %s", self.last_error)
+                if was:
+                    self.db.log("error", "connection", "Connexion au cloud Cozytouch perdue", {"erreur": self.last_error})
+                    await self._emit("cloud_down", {"error": self.last_error})
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2, 300)
+
+    async def refresh_all(self, quiet: bool = False) -> None:
+        """Relit l'état de chaque appareil (sans commande vers la chaudière)."""
+        for role, dev in list(self.devices.items()):
+            if role == "box":
+                continue
+            self._count_request()
+            states = await self.backend.get_state(dev.url)
+            await self._apply_states(dev, states)
+        if not quiet:
+            self.db.log("info", "connection", "Relecture manuelle de tous les appareils")
+
+    # -------------------------------------------------------------- événements
+    async def _apply_states(self, dev: DeviceInfo, states: dict[str, Any]) -> None:
+        old = {k: dev.states.get(k) for k in states}
+        dev.states.update(states)
+        self.received[dev.role] = time.time()
+        changed = {k: (old[k], v) for k, v in states.items() if old[k] != v}
+        if changed:
+            await self._emit("states", {"role": dev.role, "changed": changed})
+
+    async def _handle(self, e: BackendEvent) -> None:
+        if e.name == "state" and e.url in self._by_url:
+            await self._apply_states(self._by_url[e.url], e.states or {})
+        elif e.name == "exec" and e.exec_id:
+            await self._exec_update(e)
+        elif e.name == "gateway_down":
+            self.gateway_online = False
+            self.db.log("error", "connection", "La box Cozytouch ne répond plus")
+            await self._emit("gateway_down", {})
+        elif e.name == "gateway_alive":
+            if not self.gateway_online:
+                self.db.log("info", "connection", "La box Cozytouch répond de nouveau")
+            self.gateway_online = True
+            await self._emit("gateway_alive", {})
+        elif e.name in ("device_unavailable", "device_available") and e.url in self._by_url:
+            dev = self._by_url[e.url]
+            dev.available = e.name == "device_available"
+            level = "info" if dev.available else "warning"
+            self.db.log(level, "connection", f"{dev.label} {'disponible' if dev.available else 'indisponible'}")
+
+    async def _exec_update(self, e: BackendEvent) -> None:
+        rows = self.db.query("SELECT * FROM commands WHERE exec_id = ?", (e.exec_id,))
+        if not rows:
+            return
+        row = rows[0]
+        state = (e.exec_state or "").upper()
+        if state.endswith("COMPLETED"):
+            self.db.execute("UPDATE commands SET status='completed', done_ts=? WHERE id=?", (time.time(), row["id"]))
+            delay = time.time() - row["ts"]
+            self.db.log("info", "command", f"Confirmé par la chaudière en {int(delay)} s : {row['reason']}",
+                        {"commande": row["id"]})
+            await self._emit("exec_done", {"id": row["id"], "ok": True, "delay": delay})
+        elif state.endswith("FAILED"):
+            self.db.execute("UPDATE commands SET status='failed', done_ts=?, error=? WHERE id=?",
+                            (time.time(), e.failure, row["id"]))
+            self.db.log("error", "command", f"Refusé par la chaudière : {row['reason']}",
+                        {"commande": row["id"], "raison": e.failure})
+            await self._emit("exec_done", {"id": row["id"], "ok": False, "failure": e.failure})
+
+    # ---------------------------------------------------------------- commandes
+    async def send(self, role: str, commands: list[tuple[str, list]], reason: str) -> dict[str, Any]:
+        """Envoie des commandes à un appareil. En simulation, ne fait que journaliser."""
+        dev = self.devices.get(role)
+        if not dev:
+            raise RuntimeError(f"Appareil « {role} » introuvable")
+        unknown = [n for n, _ in commands if dev.commands and n not in dev.commands]
+        if unknown:
+            raise RuntimeError(f"Commande non supportée par {dev.label} : {', '.join(unknown)}")
+        payload = json.dumps(commands, default=str)
+        if self.dry_run:
+            cur = self.db.execute(
+                "INSERT INTO commands(ts, device, commands, reason, status) VALUES (?,?,?,?, 'simulated')",
+                (time.time(), role, payload, reason),
+            )
+            self.db.log("info", "command", f"[Simulation] {reason}", {"appareil": role, "commandes": commands})
+            return {"id": cur.lastrowid, "status": "simulated"}
+        cur = self.db.execute(
+            "INSERT INTO commands(ts, device, commands, reason, status) VALUES (?,?,?,?, 'sending')",
+            (time.time(), role, payload, reason),
+        )
+        cid = cur.lastrowid
+        try:
+            self._count_request()
+            exec_id = await self.backend.execute(dev.url, commands, label=f"chaudiere: {reason}"[:60])
+        except Exception as exc:  # noqa: BLE001
+            err = f"{type(exc).__name__}: {exc}"
+            self.db.execute("UPDATE commands SET status='error', error=? WHERE id=?", (err, cid))
+            self.db.log("error", "command", f"Échec d'envoi : {reason}", {"erreur": err, "commandes": commands})
+            await self._emit("exec_done", {"id": cid, "ok": False, "failure": err})
+            return {"id": cid, "status": "error", "error": err}
+        self.db.execute("UPDATE commands SET status='sent', exec_id=? WHERE id=?", (exec_id, cid))
+        self.db.log("info", "command", f"Envoyé : {reason}", {"commande": cid, "commandes": commands})
+        return {"id": cid, "status": "sent", "exec_id": exec_id}
+
+    def recent_command(self, role: str, name: str, within: float) -> bool:
+        """Vrai si une commande `name` a été envoyée à `role` il y a moins de `within` secondes."""
+        rows = self.db.query(
+            "SELECT commands FROM commands WHERE device = ? AND ts > ? AND status IN ('sent','completed','simulated','sending')",
+            (role, time.time() - within),
+        )
+        return any(name in r["commands"] for r in rows)

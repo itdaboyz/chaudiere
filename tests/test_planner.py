@@ -1,0 +1,86 @@
+from datetime import datetime
+
+import pytest
+
+from app import planner as P
+
+PRESETS = [
+    {"id": "reveil", "name": "Réveil", "temp": 20.0},
+    {"id": "soiree", "name": "Soirée", "temp": 20.5},
+    {"id": "absent", "name": "Absent", "temp": 17.0},
+    {"id": "nuit", "name": "Nuit", "temp": 17.5},
+]
+DAY = [
+    {"start": "00:00", "preset": "nuit"},
+    {"start": "06:00", "preset": "reveil"},
+    {"start": "07:30", "preset": "absent"},
+    {"start": "17:30", "preset": "soiree"},
+    {"start": "22:30", "preset": "nuit"},
+]
+WEEK = {str(d): DAY for d in range(7)}
+COLD = {"min_temp": 18.0}
+
+
+def at(h, m, day=7):  # 7 déc. 2026 = lundi
+    return datetime(2026, 12, day, h, m).astimezone()
+
+
+def test_default_week_matches_boiler_program():
+    plan = P.Plan(P.DEFAULT_PRESETS, P.DEFAULT_WEEK)
+    prog = plan.boiler_program()
+    assert prog[0] == {"monday": [{"start": "06:15", "end": "08:30"}, {"start": "17:45", "end": "24:00"},
+                                  {"start": "00:00", "end": "00:00"}]}
+    assert prog[2]["wednesday"][0] == {"start": "06:15", "end": "24:00"}
+    assert prog[5]["saturday"][0] == {"start": "09:00", "end": "24:00"}
+
+
+def test_levels_and_ranges():
+    plan = P.Plan(PRESETS, WEEK)
+    assert [s.level for s in plan.days[0]] == ["eco", "comfort", "eco", "comfort", "eco"]
+    assert plan.comfort_ranges()[0] == [(360, 450), (1050, 1350)]
+
+
+def test_desired_targets_follow_slots():
+    plan = P.Plan(PRESETS, WEEK)
+    w = P.desired_targets(plan, at(6, 30), False, COLD, None)
+    assert (w["level"], w["comfort"], w["eco"]) == ("comfort", 20.0, 17.0)  # éco préparé pour « Absent »
+    w = P.desired_targets(plan, at(12, 0), False, COLD, None)
+    assert (w["level"], w["comfort"], w["eco"]) == ("eco", 20.5, 17.0)  # confort préparé pour « Soirée »
+    w = P.desired_targets(plan, at(23, 0), False, COLD, None)
+    assert (w["level"], w["eco"], w["comfort"]) == ("eco", 17.5, 20.0)
+
+
+def test_cold_raises_eco_and_advances_program():
+    plan = P.Plan(PRESETS, WEEK)
+    w = P.desired_targets(plan, at(12, 0), True, COLD, None)
+    assert w["eco"] == 18.0
+    assert plan.comfort_ranges(30)[0] == [(330, 450), (1020, 1350)]
+
+
+def test_manual_override_until_next_slot():
+    plan = P.Plan(PRESETS, WEEK)
+    now = at(12, 0)
+    manual = {"level": "eco", "temp": 19.0, "until": at(17, 30).timestamp()}
+    w = P.desired_targets(plan, now, False, COLD, manual)
+    assert w["eco"] == 19.0 and w["current"] == 19.0 and w["manual"]
+    w = P.desired_targets(plan, at(18, 0), False, COLD, manual)
+    assert not w.get("manual")
+
+
+def test_too_many_comfort_ranges_rejected():
+    day = [{"start": f"{h:02d}:00", "preset": "reveil" if h % 2 else "absent"} for h in range(0, 10)]
+    with pytest.raises(P.PlanningError):
+        P.Plan(PRESETS, {str(d): day for d in range(7)})
+
+
+def test_missing_midnight_slot_is_carried_over():
+    week = {str(d): [{"start": "06:00", "preset": "reveil"}, {"start": "22:00", "preset": "nuit"}] for d in range(7)}
+    plan = P.Plan(PRESETS, week)
+    assert plan.week["0"][0] == {"start": "00:00", "preset": "nuit"}
+
+
+def test_next_change_and_program_compare():
+    plan = P.Plan(PRESETS, WEEK)
+    s, when = plan.next_change(at(23, 0))
+    assert s.preset["id"] == "reveil" and when.hour == 6 and when.day == 8
+    assert P.program_ranges(plan.boiler_program()) == P.program_ranges(plan.boiler_program())

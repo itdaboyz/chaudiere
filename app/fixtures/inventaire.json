@@ -1,0 +1,748 @@
+[
+ {
+  "label": "Box",
+  "widget": "Pod",
+  "ui_class": "Pod",
+  "controllable_name": "internal:PodMiniComponent",
+  "available": true,
+  "states": {
+   "core:NameState": "Box",
+   "internal:LightingLedPodModeState": 1.0,
+   "core:CountryCodeState": "FR"
+  },
+  "state_definitions": {
+   "core:ConnectivityState": [
+    "offline",
+    "online"
+   ],
+   "core:CountryCodeState": null,
+   "core:LocalAccessProofState": null,
+   "core:LocalIPv4AddressState": null,
+   "core:NameState": null,
+   "internal:LastActionConfigButtonState": [
+    "doublePress",
+    "longPress",
+    "simplePress",
+    "triplePress",
+    "veryLongPress"
+   ],
+   "internal:LightingLedPodModeState": null
+  },
+  "commands": {
+   "getName": 0,
+   "update": 0,
+   "setCountryCode": 1,
+   "activateCalendar": 0,
+   "deactivateCalendar": 0,
+   "refreshPodMode": 0,
+   "refreshUpdateStatus": 0,
+   "setCalendar": 1,
+   "setLightingLedPodMode": 1,
+   "setPodLedOff": 0,
+   "setPodLedOn": 0
+  }
+ },
+ {
+  "label": "IO (15346528)",
+  "widget": "IOStack",
+  "ui_class": "ProtocolGateway",
+  "controllable_name": "io:StackComponent",
+  "available": true,
+  "states": {},
+  "state_definitions": {},
+  "commands": {
+   "advancedSomfyDiscover": 1,
+   "discover1WayController": 2,
+   "discoverActuators": 1,
+   "discoverSensors": 1,
+   "discoverSomfyUnsetActuators": 0,
+   "joinNetwork": 0,
+   "resetNetworkSecurity": 0,
+   "shareNetwork": 0
+  }
+ },
+ {
+  "label": "BL_Actuator",
+  "widget": "AtlanticPassAPCBoiler",
+  "ui_class": "HeatingSystem",
+  "controllable_name": "io:AtlanticPassAPCBoilerMainComponent",
+  "available": true,
+  "states": {
+   "core:NameState": "BL_Actuator",
+   "core:VersionState": "41323832303032202020",
+   "core:CommandLockLevelsState": "[]",
+   "core:StatusState": "available",
+   "core:DiscreteRSSILevelState": "normal",
+   "core:RSSILevelState": 44.0,
+   "core:ProductModelNameState": "R002120500",
+   "io:PassAPCProductTypeState": "boiler",
+   "core:ZonesNumberState": 1,
+   "io:DHWAvailabilityState": "available",
+   "core:HeatingPowerConsumptionState": 22,
+   "core:HeatingPowerConsumptionExtra1State": 0,
+   "core:HeatingPowerConsumptionExtra2State": 0,
+   "core:HeatingPowerConsumptionExtra3State": 0,
+   "core:ECSPowerConsumptionState": 30,
+   "core:ECSPowerConsumptionExtra1State": 0,
+   "core:ECSPowerConsumptionExtra2State": 0,
+   "core:ECSPowerConsumptionExtra3State": 0,
+   "io:EnergyConsumptionAvailabilityState": "available",
+   "io:PassAPCOperatingModeState": "heating",
+   "core:HeatingDerogationAvailabilityState": "available",
+   "io:ThermalSchedulingAvailabilityState": "available",
+   "io:ThermalSchedulingModeState": "heatingAndCoolingSeparatedScheduling",
+   "core:TimeProgram1State": [
+    {
+     "monday": [
+      {
+       "start": "06:15",
+       "end": "08:30"
+      },
+      {
+       "start": "17:45",
+       "end": "24:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    {
+     "tuesday": [
+      {
+       "start": "06:15",
+       "end": "08:30"
+      },
+      {
+       "start": "17:45",
+       "end": "24:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    {
+     "wednesday": [
+      {
+       "start": "06:15",
+       "end": "24:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    {
+     "thursday": [
+      {
+       "start": "06:15",
+       "end": "08:30"
+      },
+      {
+       "start": "17:45",
+       "end": "24:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    {
+     "friday": [
+      {
+       "start": "06:15",
+       "end": "08:30"
+      },
+      {
+       "start": "17:45",
+       "end": "24:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    {
+     "saturday": [
+      {
+       "start": "09:00",
+       "end": "24:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    {
+     "sunday": [
+      {
+       "start": "09:00",
+       "end": "24:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    }
+   ],
+   "core:TimeProgram2State": [
+    {
+     "monday": [
+      {
+       "start": "06:00",
+       "end": "22:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    {
+     "tuesday": [
+      {
+       "start": "06:00",
+       "end": "22:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    {
+     "wednesday": [
+      {
+       "start": "06:00",
+       "end": "22:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    {
+     "thursday": [
+      {
+       "start": "06:00",
+       "end": "22:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    {
+     "friday": [
+      {
+       "start": "06:00",
+       "end": "22:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    {
+     "saturday": [
+      {
+       "start": "06:00",
+       "end": "22:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    {
+     "sunday": [
+      {
+       "start": "06:00",
+       "end": "22:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      },
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    }
+   ],
+   "io:AbsenceSchedulingAvailabilityState": "available",
+   "io:AbsenceSchedulingModeState": "dateScheduling",
+   "core:AbsenceHeatingTargetTemperatureState": 12.0,
+   "core:AbsenceEndDateTimeState": {
+    "month": 6,
+    "hour": 0,
+    "year": 2016,
+    "day": 15,
+    "minute": 0
+   },
+   "core:ErrorCodeState": 0,
+   "io:LastPassAPCOperatingModeState": "heating"
+  },
+  "state_definitions": {
+   "core:AbsenceEndDateTimeState": null,
+   "core:AbsenceHeatingTargetTemperatureState": null,
+   "core:AbsenceStartDateTimeState": null,
+   "core:CommandLockLevelsState": null,
+   "core:DeviceSerialNumberState": null,
+   "core:DiscreteRSSILevelState": [
+    "good",
+    "low",
+    "normal",
+    "verylow"
+   ],
+   "core:ECSPowerConsumptionExtra1State": null,
+   "core:ECSPowerConsumptionExtra2State": null,
+   "core:ECSPowerConsumptionExtra3State": null,
+   "core:ECSPowerConsumptionState": null,
+   "core:ErrorCodeState": null,
+   "core:HeatingDerogationAvailabilityState": [
+    "available",
+    "unavailable"
+   ],
+   "core:HeatingPowerConsumptionExtra1State": null,
+   "core:HeatingPowerConsumptionExtra2State": null,
+   "core:HeatingPowerConsumptionExtra3State": null,
+   "core:HeatingPowerConsumptionState": null,
+   "core:NameState": null,
+   "core:PriorityLockTimerState": null,
+   "core:ProductModelNameState": null,
+   "core:RSSILevelState": null,
+   "core:StatusState": [
+    "available",
+    "unavailable"
+   ],
+   "core:TimeProgram1State": null,
+   "core:TimeProgram2State": null,
+   "core:TimeProgram3State": null,
+   "core:TimeProgram4State": null,
+   "core:VersionState": null,
+   "core:ZonesNumberState": null,
+   "io:AbsenceSchedulingAvailabilityState": [
+    "available",
+    "unavailable"
+   ],
+   "io:AbsenceSchedulingModeState": [
+    "dateScheduling",
+    "numberOfDaysScheduling"
+   ],
+   "io:DHWAvailabilityState": [
+    "available",
+    "unavailable"
+   ],
+   "io:EnergyConsumptionAvailabilityState": [
+    "available",
+    "unavailable"
+   ],
+   "io:LastPassAPCOperatingModeState": [
+    "cooling",
+    "drying",
+    "heating",
+    "stop"
+   ],
+   "io:PassAPCOperatingModeState": [
+    "cooling",
+    "drying",
+    "heating",
+    "stop"
+   ],
+   "io:PassAPCProductTypeState": [
+    "accumulationDomesticHotWater",
+    "airConditioning",
+    "boiler",
+    "convector",
+    "doubleFlowControlledMechanicalVentilation",
+    "heatPump",
+    "heater",
+    "hybrid",
+    "singleFlowControlledMechanicalVentilation",
+    "thermodynamicDomesticHotWater",
+    "zoneController"
+   ],
+   "io:PriorityLockLevelState": [
+    "comfortLevel1",
+    "comfortLevel2",
+    "comfortLevel3",
+    "comfortLevel4",
+    "environmentProtection",
+    "humanProtection",
+    "userLevel1",
+    "userLevel2"
+   ],
+   "io:PriorityLockOriginatorState": [
+    "LSC",
+    "SAAC",
+    "SFC",
+    "UPS",
+    "externalGateway",
+    "localUser",
+    "myself",
+    "rain",
+    "security",
+    "temperature",
+    "timer",
+    "user",
+    "wind"
+   ],
+   "io:ThermalSchedulingAvailabilityState": [
+    "available",
+    "unavailable"
+   ],
+   "io:ThermalSchedulingModeState": [
+    "heatingAndCoolingCommonScheduling",
+    "heatingAndCoolingSeparatedScheduling"
+   ]
+  },
+  "commands": {
+   "addLockLevel": 2,
+   "advancedRefresh": 2,
+   "cancelAbsence": 0,
+   "delayedStopIdentify": 1,
+   "getName": 0,
+   "identify": 0,
+   "refreshDeviceSerialNumber": 0,
+   "refreshErrorCode": 0,
+   "refreshHeatingDerogationAvailability": 0,
+   "refreshOperatingMode": 0,
+   "refreshOutsideTemperature": 0,
+   "refreshTimeProgramById": 1,
+   "refreshZonesNumber": 0,
+   "refreshZonesTargetTemperature": 0,
+   "removeLockLevel": 1,
+   "resetLockLevels": 0,
+   "setAbsenceEndDateTime": 1,
+   "setAbsenceHeatingTargetTemperature": 1,
+   "setAbsenceStartDateTime": 1,
+   "setName": 1,
+   "setTimeProgramById": 2,
+   "startIdentify": 0,
+   "stopIdentify": 0,
+   "wink": 1,
+   "pairOneWayController": 2,
+   "refreshAbsenceSchedulingAvailability": 0,
+   "refreshDHWAvailability": 0,
+   "refreshEnergyConsumptionAvailability": 0,
+   "refreshOutsideTemperatureSensorAvailability": 0,
+   "refreshProductType": 0,
+   "refreshThermalSchedulingAvailability": 0,
+   "refreshZonesPassAPCHeatingProfile": 0,
+   "refreshZonesTemperature": 0,
+   "refreshZonesTemperatureSensorAvailability": 0,
+   "refreshZonesThermalConfiguration": 0,
+   "setPassAPCOperatingMode": 1,
+   "unpairAllOneWayControllers": 0,
+   "unpairOneWayController": 2
+  }
+ },
+ {
+  "label": "IO (8469725#2)",
+  "widget": "AtlanticPassAPCDHW",
+  "ui_class": "WaterHeatingSystem",
+  "controllable_name": "io:AtlanticPassAPCDHWComponent",
+  "available": true,
+  "states": {
+   "core:CommandLockLevelsState": "[]",
+   "core:StatusState": "available",
+   "io:PassAPCDHWConfigurationState": "snapshot",
+   "io:PassAPCDHWModeState": "comfort",
+   "io:PassAPCDHWProfileState": "comfort",
+   "core:ComfortTargetDHWTemperatureState": 55,
+   "core:EcoTargetDHWTemperatureState": 55,
+   "core:TargetDHWTemperatureState": 55,
+   "core:DHWDerogationAvailabilityState": "available",
+   "core:BoostOnOffState": "off",
+   "core:DHWOnOffState": "on"
+  },
+  "state_definitions": {
+   "core:BoostOnOffState": [
+    "off",
+    "on"
+   ],
+   "core:ComfortTargetDHWTemperatureState": null,
+   "core:CommandLockLevelsState": null,
+   "core:DHWDerogationAvailabilityState": [
+    "available",
+    "unavailable"
+   ],
+   "core:DHWOnOffState": [
+    "off",
+    "on"
+   ],
+   "core:EcoTargetDHWTemperatureState": null,
+   "core:StatusState": [
+    "available",
+    "unavailable"
+   ],
+   "core:TargetDHWTemperatureState": null,
+   "io:PassAPCDHWConfigurationState": [
+    "cumulated",
+    "snapshot"
+   ],
+   "io:PassAPCDHWModeState": [
+    "comfort",
+    "eco",
+    "externalScheduling",
+    "internalScheduling",
+    "manu",
+    "peakAndOffPeakScheduling",
+    "peakAndOffPeakTimes",
+    "stop"
+   ],
+   "io:PassAPCDHWProfileState": [
+    "absence",
+    "comfort",
+    "derogation",
+    "eco",
+    "externalSetpoint",
+    "frostprotection",
+    "manu",
+    "other",
+    "stop"
+   ]
+  },
+  "commands": {
+   "addLockLevel": 2,
+   "advancedRefresh": 2,
+   "refreshComfortTargetDHWTemperature": 0,
+   "refreshDHWDerogationAvailability": 0,
+   "refreshDHWOnOffState": 0,
+   "refreshEcoTargetDHWTemperature": 0,
+   "refreshTargetDHWTemperature": 0,
+   "removeLockLevel": 1,
+   "resetLockLevels": 0,
+   "setBoostOnOffState": 1,
+   "setComfortTargetDHWTemperature": 1,
+   "setDHWOnOffState": 1,
+   "setEcoTargetDHWTemperature": 1,
+   "refreshDHWConfiguration": 0,
+   "refreshPassAPCDHWMode": 0,
+   "refreshPassAPCDHWProfile": 0,
+   "setPassAPCDHWMode": 1
+  }
+ },
+ {
+  "label": "IO (8469725#4)",
+  "widget": "CumulativeFossilEnergyConsumptionSensor",
+  "ui_class": "ConsumptionSensor",
+  "controllable_name": "io:TotalFossilEnergyConsumptionSensor",
+  "available": true,
+  "states": {
+   "core:StatusState": "available",
+   "core:FossilEnergyConsumptionState": 45771000
+  },
+  "state_definitions": {
+   "core:FossilEnergyConsumptionState": null,
+   "core:StatusState": [
+    "available",
+    "unavailable"
+   ]
+  },
+  "commands": {}
+ },
+ {
+  "label": "IO (8469725#5)",
+  "widget": "CumulativeFossilEnergyConsumptionSensor",
+  "ui_class": "ConsumptionSensor",
+  "controllable_name": "io:DHWRelatedFossilEnergyConsumptionSensor",
+  "available": true,
+  "states": {
+   "core:StatusState": "available",
+   "core:FossilEnergyConsumptionState": 23627000
+  },
+  "state_definitions": {
+   "core:FossilEnergyConsumptionState": null,
+   "core:StatusState": [
+    "available",
+    "unavailable"
+   ]
+  },
+  "commands": {}
+ },
+ {
+  "label": "IO (8469725#6)",
+  "widget": "CumulativeFossilEnergyConsumptionSensor",
+  "ui_class": "ConsumptionSensor",
+  "controllable_name": "io:HeatingRelatedFossilEnergyConsumptionSensor",
+  "available": true,
+  "states": {
+   "core:StatusState": "available",
+   "core:FossilEnergyConsumptionState": 22169000
+  },
+  "state_definitions": {
+   "core:FossilEnergyConsumptionState": null,
+   "core:StatusState": [
+    "available",
+    "unavailable"
+   ]
+  },
+  "commands": {}
+ },
+ {
+  "label": "Zone 1",
+  "widget": "AtlanticPassAPCHeatingZone",
+  "ui_class": "HeatingSystem",
+  "controllable_name": "io:AtlanticPassAPCHeatingZoneComponent",
+  "available": true,
+  "states": {
+   "core:CommandLockLevelsState": "[]",
+   "core:StatusState": "available",
+   "core:ThermalConfigurationState": "heating",
+   "io:HeatingComfortModeAvailabilityState": "unavailable",
+   "io:PassAPCHeatingModeState": "internalScheduling",
+   "io:PassAPCHeatingProfileState": "comfort",
+   "core:ComfortHeatingTargetTemperatureState": 20.0,
+   "core:EcoHeatingTargetTemperatureState": 18.0,
+   "core:TargetTemperatureState": 20.1,
+   "core:DerogatedTargetTemperatureState": 21.0,
+   "io:DerogationRemainingTimeState": 0,
+   "core:ActiveHeatingTimeProgramState": "1",
+   "core:NameState": "Zone 1",
+   "core:HeatingOnOffState": "on",
+   "core:DerogationOnOffState": "off"
+  },
+  "state_definitions": {
+   "core:ActiveHeatingTimeProgramState": null,
+   "core:ComfortHeatingTargetTemperatureState": null,
+   "core:CommandLockLevelsState": null,
+   "core:DerogatedTargetTemperatureState": null,
+   "core:DerogationOnOffState": [
+    "off",
+    "on"
+   ],
+   "core:EcoHeatingTargetTemperatureState": null,
+   "core:HeatingOnOffState": [
+    "off",
+    "on"
+   ],
+   "core:NameState": null,
+   "core:StatusState": [
+    "available",
+    "unavailable"
+   ],
+   "core:TargetTemperatureState": null,
+   "core:ThermalConfigurationState": [
+    "cooling",
+    "heating",
+    "heatingAndCooling"
+   ],
+   "io:DerogationRemainingTimeState": null,
+   "io:HeatingComfortModeAvailabilityState": [
+    "available",
+    "unavailable"
+   ],
+   "io:PassAPCHeatingModeState": [
+    "absence",
+    "auto",
+    "comfort",
+    "eco",
+    "externalScheduling",
+    "internalScheduling",
+    "manu",
+    "stop"
+   ],
+   "io:PassAPCHeatingProfileState": [
+    "absence",
+    "comfort",
+    "derogation",
+    "eco",
+    "externalSetpoint",
+    "frostprotection",
+    "manu",
+    "stop"
+   ]
+  },
+  "commands": {
+   "addLockLevel": 2,
+   "advancedRefresh": 2,
+   "refreshComfortHeatingTargetTemperature": 0,
+   "refreshEcoHeatingTargetTemperature": 0,
+   "refreshTargetTemperature": 0,
+   "removeLockLevel": 1,
+   "resetLockLevels": 0,
+   "setActiveHeatingTimeProgram": 1,
+   "setComfortHeatingTargetTemperature": 1,
+   "setDerogatedTargetTemperature": 1,
+   "setDerogationOnOffState": 1,
+   "setDerogationTime": 1,
+   "setEcoHeatingTargetTemperature": 1,
+   "setHeatingOnOffState": 1,
+   "setName": 1,
+   "refreshDerogationRemainingTime": 0,
+   "refreshPassAPCHeatingMode": 0,
+   "refreshPassAPCHeatingProfile": 0,
+   "setPassAPCHeatingMode": 1
+  }
+ },
+ {
+  "label": "IO (8469725#8)",
+  "widget": "TemperatureSensor",
+  "ui_class": "TemperatureSensor",
+  "controllable_name": "io:AtlanticPassAPCZoneTemperatureSensor",
+  "available": true,
+  "states": {
+   "core:StatusState": "available",
+   "core:TemperatureState": 19.3
+  },
+  "state_definitions": {
+   "core:StatusState": [
+    "available",
+    "unavailable"
+   ],
+   "core:TemperatureState": null
+  },
+  "commands": {}
+ }
+]

@@ -1,0 +1,735 @@
+/* Webapp chaudière — JavaScript sans dépendance ni étape de build. */
+"use strict";
+
+const $app = document.getElementById("app");
+const $nav = document.getElementById("tabs");
+const S = { status: null, planning: null, settings: null, journal: null, conso: null, day: null, consoMode: "month", jfilter: "", pending: null };
+
+// ------------------------------------------------------------------ outils
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (v, d = 1) => (v === null || v === undefined || v === "" ? "—" : Number(v).toFixed(d).replace(".", ","));
+const deg = (v) => (v === null || v === undefined ? "—" : `${num(v)}°`);
+const hm = (d) => new Date(d).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const dayName = (d, opt = { weekday: "short", day: "numeric", month: "short" }) => new Date(d).toLocaleDateString("fr-FR", opt);
+const DAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+const todayIdx = () => (new Date().getDay() + 6) % 7;
+const ago = (sec) => {
+  if (sec === null || sec === undefined) return "jamais";
+  if (sec < 60) return `${Math.round(sec)} s`;
+  if (sec < 3600) return `${Math.round(sec / 60)} min`;
+  if (sec < 86400) return `${Math.round(sec / 3600)} h`;
+  return `${Math.round(sec / 86400)} j`;
+};
+const COLORS = ["#0F766E", "#14B8A6", "#60A5FA", "#6366F1", "#A8A29E", "#B45309"];
+const I = {
+  home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  chart: '<path d="M4 20V11M10 20V5M16 20v-7M22 20H2"/>',
+  pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+  palm: '<path d="M3 21h18M12 21V9M12 9c-4 0-7 2-8 5 3-1 5-1 8 0 3-1 5-1 8 0-1-3-4-5-8-5z"/>',
+  snow: '<path d="M12 2v20M4 7l16 10M20 7 4 17"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+  cloud: '<path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 8h.01M7 17h.01"/>',
+  euro: '<path d="M17 6a7 7 0 1 0 0 12M4 10h9M4 14h9"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  alert: '<path d="M12 3 2 21h20L12 3zM12 10v5M12 18v.5"/>',
+  wifi: '<path d="M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0M12 20h.01"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
+  temp: '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/>',
+  thermo: '<rect x="5" y="3" width="14" height="18" rx="3"/><circle cx="12" cy="11" r="3"/>',
+  pin: '<path d="M12 21s-7-6-7-12a7 7 0 0 1 14 0c0 6-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>',
+};
+const svg = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
+
+function toast(msg, err = false) {
+  const t = document.createElement("div");
+  t.className = "toast" + (err ? " err" : "");
+  t.textContent = msg;
+  t.setAttribute("role", "status");
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), err ? 5000 : 2500);
+}
+
+async function api(path, opts = {}) {
+  const init = { credentials: "same-origin", headers: { Accept: "application/json" }, ...opts };
+  if (opts.body !== undefined) {
+    init.body = JSON.stringify(opts.body);
+    init.headers["Content-Type"] = "application/json";
+  }
+  let r;
+  try {
+    r = await fetch(path, init);
+  } catch (e) {
+    throw new Error("Serveur injoignable");
+  }
+  const type = r.headers.get("content-type") || "";
+  if (!type.includes("json")) {
+    // Authelia renvoie sa page de connexion quand la session a expiré.
+    throw new Error("Session expirée : recharge la page pour te reconnecter");
+  }
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.detail || `Erreur ${r.status}`);
+  return data;
+}
+
+async function act(fn, ok) {
+  try {
+    const res = await fn();
+    if (ok) toast(typeof ok === "function" ? ok(res) : ok);
+    await refresh();
+    return res;
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+// --------------------------------------------------------------- données
+async function refresh() {
+  try {
+    S.status = await api("/api/status");
+    S.error = null;
+  } catch (e) {
+    S.error = e.message;
+  }
+  const route = currentRoute();
+  try {
+    if (route === "planning" || !S.planning) S.planning = await api("/api/planning");
+    if (route === "reglages" || !S.settings) S.settings = await api("/api/settings");
+    if (route === "journal") S.journal = await api("/api/journal?limit=300" + (S.jfilter ? `&${S.jfilter}` : ""));
+    if (route === "conso") S.conso = await api(`/api/consumption?days=${S.consoMode === "year" ? 365 : 45}`);
+  } catch (e) {
+    S.error = S.error || e.message;
+  }
+  render();
+}
+
+// --------------------------------------------------------------- routage
+const ROUTES = { "": "accueil", planning: "planning", conso: "conso", diagnostic: "diagnostic", journal: "journal", reglages: "reglages" };
+const currentRoute = () => ROUTES[location.hash.replace(/^#\/?/, "")] || "accueil";
+window.addEventListener("hashchange", () => { window.scrollTo(0, 0); refresh(); });
+
+function renderNav() {
+  const r = currentRoute();
+  const alerts = S.status?.health !== "ok" && S.status ? 1 : 0;
+  const tab = (href, key, icon, label, count) =>
+    `<a href="#/${href}" ${r === key || (key === "diagnostic" && r === "journal") ? 'aria-current="page"' : ""}>${count ? `<span class="count">${count}</span>` : ""}${svg(icon, 22)}${label}</a>`;
+  $nav.innerHTML = tab("", "accueil", "home", "Accueil") + tab("planning", "planning", "cal", "Planning") +
+    tab("conso", "conso", "chart", "Conso") + tab("diagnostic", "diagnostic", "pulse", "Diagnostic", alerts ? "!" : "") +
+    tab("reglages", "reglages", "gear", "Réglages");
+}
+
+function render() {
+  renderNav();
+  if (!S.status) {
+    $app.innerHTML = S.error ? `<div class="banner err"><b>${esc(S.error)}</b></div>` : `<div class="empty">Chargement…</div>`;
+    return;
+  }
+  const r = currentRoute();
+  const html = { accueil: viewHome, planning: viewPlanning, conso: viewConso, diagnostic: viewDiag, journal: viewJournal, reglages: viewSettings }[r]();
+  $app.innerHTML = (S.error ? `<div class="banner err">${esc(S.error)}</div>` : "") + html;
+}
+
+// --------------------------------------------------------------- éléments
+function healthBadge(st) {
+  if (st.health === "offline") {
+    const what = !st.connection.cloud ? "Cloud injoignable" : "Box hors ligne";
+    return `<a href="#/diagnostic" class="badge b-err"><span class="dot"></span>${what}</a>`;
+  }
+  const age = Math.min(...["zone", "sensor"].map((k) => st.ages[k] ?? 1e9));
+  if (st.health === "stale") return `<a href="#/diagnostic" class="badge b-warn"><span class="dot"></span>Données de ${ago(age)}</a>`;
+  return `<a href="#/diagnostic" class="badge b-ok"><span class="dot"></span>À jour · ${ago(age)}</a>`;
+}
+
+function dryRunBanner(st) {
+  return st.dry_run
+    ? `<a href="#/reglages" class="banner warn" style="padding:10px 14px;font-size:13px"><span><b>Mode simulation</b> : rien n'est envoyé à la chaudière. Les commandes sont seulement notées dans le journal.</span></a>`
+    : "";
+}
+
+// ------------------------------------------------------------------ accueil
+function viewHome() {
+  const st = S.status;
+  const offline = st.health === "offline";
+  const p = st.plan || {};
+  const ov = st.thermostat_override;
+  const ab = st.absence && st.absence.start_ts * 1000 <= Date.now() ? st.absence : null;
+  let target = S.pending ?? (ov ? st.zone.derogated_target : p.target);
+  if (ab) target = ab.temp;
+  const confirmed = !ov && !ab && p.target != null && st.zone.effective_target != null && Math.abs(st.zone.effective_target - p.target) < 0.05;
+  let note = p.slot ? `« ${esc(p.slot.name)} »` : "";
+  if (ov) note = `<span style="color:var(--violet);font-weight:600">réglée au thermostat</span>`;
+  else if (ab) note = "absence";
+  else if (p.manual) note = `manuelle jusqu'à ${p.next ? hm(p.next.at) : "—"}`;
+  const status = offline ? `<span class="small" style="color:var(--amber-text);font-weight:600">un changement attendra la connexion</span>`
+    : ov || ab ? "" : confirmed ? `<span class="small" style="color:var(--green)">● confirmé par la chaudière</span>`
+    : st.dry_run ? `<span class="small muted">simulation</span>` : `<span class="small" style="color:var(--amber-text)">en attente de la chaudière</span>`;
+  const profile = { comfort: "Confort", eco: "Éco", derogation: "Thermostat", absence: "Absence", frostprotection: "Hors-gel", manu: "Manuel", stop: "Arrêt" }[st.zone.profile] || st.zone.profile || "—";
+  const nextLine = ab ? `${dayName(ab.end_ts * 1000)} ${hm(ab.end_ts * 1000)} → reprise du planning`
+    : p.next ? `${hm(p.next.at)} → ${esc(p.next.preset.name)} ${deg(p.next.temp)}` : "—";
+
+  let banners = dryRunBanner(st);
+  if (offline) {
+    banners += `<div class="banner err" role="alert"><div><b>${!st.connection.cloud ? "Le cloud Cozytouch ne répond plus." : "La box Cozytouch ne répond plus."}</b> La chaudière garde la dernière consigne reçue.</div>
+      <div class="actions"><a href="#/diagnostic" class="pill" style="border-color:var(--red);color:var(--red-text)">Diagnostic</a><button class="pill danger" data-act="refresh">Réessayer</button></div></div>`;
+  }
+  if (st.absence) {
+    const a = st.absence;
+    const started = a.start_ts * 1000 <= Date.now();
+    banners += `<div class="banner acc"><div><b>${started ? "Absent" : "Départ prévu le " + dayName(a.start_ts * 1000) + " · retour"} jusqu'au ${dayName(a.return_ts * 1000, { weekday: "short", day: "numeric", month: "short" })}, ${hm(a.return_ts * 1000)}</b><br>Relance du chauffage à ${hm(a.end_ts * 1000)}${a.dhw_off ? " · eau chaude coupée" : ""}</div>
+      <div class="actions"><button class="pill" style="border-color:var(--accent);color:var(--accent-text)" data-act="absence">Modifier</button><button class="pill primary" data-act="absence-stop">Je suis rentré</button></div></div>`;
+  }
+  return `
+  <div class="head"><h1>Maison</h1>${healthBadge(st)}</div>
+  ${banners}
+  <div class="card big">
+    <div class="row" style="align-items:flex-end">
+      <div><div class="small muted">Thermostat</div>
+        <div class="big-temp ${offline ? "stale" : ""}">${num(st.room.temp)}<small>°</small></div>
+        ${offline ? `<div class="small" style="color:var(--red-text);font-weight:600">il y a ${ago(st.ages.sensor)}</div>` : ""}</div>
+      <span class="badge b-acc">${esc(profile)}</span>
+    </div>
+    <div class="row" style="border-top:1px solid var(--line);padding-top:14px">
+      <button class="round" aria-label="Baisser la consigne" data-act="sp" data-d="-0.5" ${ab ? "disabled" : ""}>−</button>
+      <div class="setpoint"><div class="small muted">Consigne</div>
+        <div class="v" style="color:${ov ? "var(--violet)" : "var(--text)"}">${deg(target)}</div>
+        <div class="small muted">${note}</div><div>${status}</div></div>
+      <button class="round" aria-label="Monter la consigne" data-act="sp" data-d="0.5" ${ab ? "disabled" : ""}>+</button>
+    </div>
+    <div class="row" style="font-size:14px"><span class="muted">Ensuite</span><span>${nextLine}</span></div>
+    ${ov || p.manual ? `<button class="pill violet sm" style="align-self:center" data-act="back">Revenir au planning</button>` : ""}
+  </div>
+  <div class="grid2">
+    <button class="card" style="border:none;text-align:left;gap:2px" data-act="boost" aria-label="Eau chaude, appuyer pour le boost">
+      <span class="small muted">Eau chaude</span>
+      <b style="font-size:20px">${st.dhw.on ? `${num(st.dhw.target, 0)}°` : "coupée"}</b>
+      <span class="small ${st.dhw.boost ? "" : "muted"}" style="${st.dhw.boost ? "color:var(--accent);font-weight:600" : ""}">${st.dhw.boost ? "Boost en cours" : "Boost : appuyer"}</span>
+    </button>
+    <a href="#/conso" class="card" style="gap:2px">
+      <span class="small muted">Aujourd'hui</span>
+      <b style="font-size:20px">${num(st.today.kwh)} kWh</b>
+      <span class="small muted">≈ ${num(st.today.eur, 2)} € · gaz</span>
+    </a>
+  </div>
+  ${st.absence ? "" : `<button class="pill block" style="min-height:48px" data-act="absence"><span style="color:var(--accent)">${svg("palm")}</span>Je pars</button>`}`;
+}
+
+let spTimer = null;
+function changeSetpoint(d) {
+  const st = S.status;
+  const base = S.pending ?? (st.thermostat_override ? st.zone.derogated_target : st.plan?.target) ?? 19;
+  S.pending = Math.min(28, Math.max(7, Math.round((base + d) * 2) / 2));
+  render();
+  clearTimeout(spTimer);
+  spTimer = setTimeout(async () => {
+    const temp = S.pending;
+    await act(() => api("/api/setpoint", { method: "POST", body: { temp } }), (r) => `${num(temp)}° jusqu'à ${hm(r.until * 1000)}`);
+    S.pending = null;
+    render();
+  }, 1200);
+}
+
+// ------------------------------------------------------------------ planning
+function presetById(id) {
+  return S.planning.presets.find((p) => p.id === id) || { name: id, temp: 0, color: "#A8A29E" };
+}
+
+function viewPlanning() {
+  const P = S.planning;
+  if (!P) return `<div class="empty">Chargement…</div>`;
+  const today = todayIdx();
+  const day = S.day ?? today;
+  const slots = P.week[String(day)] || [];
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const mins = (s) => +s.slice(0, 2) * 60 + +s.slice(3);
+  let currentIdx = -1;
+  if (day === today) slots.forEach((s, i) => { if (mins(s.start) <= nowMin) currentIdx = i; });
+  const levels = (P.levels || {})[String(day)] || [];
+  const coldTxt = P.cold.enabled ? (P.cold_active ? `En cours · ${num(P.outside.temp)} °C dehors` : `Activé · ${P.outside.temp != null ? num(P.outside.temp) + " °C dehors" : "météo en attente"}`) : "Désactivé";
+  const ab = S.status.absence;
+  const segs = slots.map((s, i) => {
+    const end = i + 1 < slots.length ? mins(slots[i + 1].start) : 1440;
+    return `<div style="flex:${end - mins(s.start)};background:${presetById(s.preset).color || "#A8A29E"}"></div>`;
+  }).join("");
+  return `
+  <div class="head"><h1>Planning</h1><button class="pill sm" data-act="copy-day">Copier vers…</button></div>
+  <div class="grid2">
+    <button class="card" style="border:none;text-align:left;gap:2px" data-act="absence">
+      <span class="row" style="justify-content:flex-start;gap:8px;font-weight:600;font-size:14px"><span style="color:var(--accent)">${svg("palm")}</span>Absence</span>
+      <span class="small muted">${ab ? `Jusqu'au ${dayName(ab.return_ts * 1000)}` : "Je pars…"}</span></button>
+    <button class="card" style="border:none;text-align:left;gap:2px" data-act="cold">
+      <span class="row" style="justify-content:flex-start;gap:8px;font-weight:600;font-size:14px"><span style="color:#1D4ED8">${svg("snow")}</span>Adapter au froid</span>
+      <span class="small" style="color:${P.cold_active ? "#1D4ED8;font-weight:600" : "var(--muted)"}">${coldTxt}</span></button>
+  </div>
+  <div class="days" role="tablist" aria-label="Jour">
+    ${DAYS.map((d, i) => `<button role="tab" aria-selected="${i === day}" aria-label="${d}${i === today ? ", aujourd'hui" : ""}" data-act="day" data-i="${i}">${d[0]}${i === today ? '<span class="today-dot"></span>' : ""}</button>`).join("")}
+  </div>
+  <div class="card">
+    <div class="row small muted"><span>${DAYS[day]}${day === today ? " · <b style='color:var(--text)'>aujourd'hui</b>" : ""}</span>${day === today ? `<span>maintenant <b style="color:var(--text)">${hm(now)}</b></span>` : ""}</div>
+    <div class="bar"><div class="track">${segs}</div>${day === today ? `<div class="now" style="left:${(nowMin / 1440) * 100}%"></div>` : ""}</div>
+    <div class="ticks"><span>0 h</span><span>6</span><span>12</span><span>18</span><span>24 h</span></div>
+    ${P.comfort_ranges ? `<div class="small muted">Plages confort envoyées à la chaudière : ${P.comfort_ranges[day].map((r) => `${r[0]}–${r[1]}`).join(", ") || "aucune"}</div>` : ""}
+  </div>
+  ${P.error ? `<div class="banner err">${esc(P.error)}</div>` : ""}
+  <div class="list" style="padding:4px 16px">
+    ${slots.map((s, i) => {
+      const pr = presetById(s.preset);
+      return `<button class="slot ${i === currentIdx ? "current" : ""}" data-act="slot" data-i="${i}" ${i === currentIdx ? 'aria-current="time"' : ""}>
+        <b class="time">${s.start}</b><span class="sw" style="background:${pr.color}"></span>
+        <span style="flex:1;font-size:15px">${esc(pr.name)}${i === currentIdx ? '<span class="tag">EN COURS</span>' : ""} <span class="small muted">${levels[i] === "comfort" ? "confort" : "éco"}</span></span>
+        <b>${deg(pr.temp)}</b><span aria-hidden="true" class="muted">›</span></button>`;
+    }).join("")}
+  </div>
+  <button class="pill" style="border-style:dashed" data-act="slot" data-i="-1">+ Ajouter un créneau</button>
+  <h2 class="sec">Mes consignes</h2>
+  <div class="chips">
+    ${P.presets.map((p) => `<button class="chip" data-act="preset" data-id="${esc(p.id)}"><span class="sw" style="background:${p.color}"></span>${esc(p.name)} ${deg(p.temp)}</button>`).join("")}
+    <button class="chip" data-act="preset" data-id="">+ Consigne</button>
+  </div>
+  <div class="banner info">Le thermostat reste en mode programme : le serveur cale le programme confort/éco de la chaudière sur ce planning et réécrit la température du niveau à chaque créneau. 3 plages confort au maximum par jour.</div>`;
+}
+
+async function savePlanning(presets, week, msg = "Planning enregistré") {
+  try {
+    S.planning = await api("/api/planning", { method: "PUT", body: { presets, week } });
+    toast(msg);
+    closeSheet();
+    refresh();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+// ------------------------------------------------------------------ conso
+function viewConso() {
+  const C = S.conso;
+  const st = S.status;
+  const year = S.consoMode === "year";
+  const seg = `<div class="seg" role="radiogroup" aria-label="Période"><button role="radio" aria-checked="${!year}" data-act="conso-mode" data-m="month">Mois</button><button role="radio" aria-checked="${year}" data-act="conso-mode" data-m="year">Année</button></div>`;
+  if (!C) return `<div class="head"><h1>Consommation</h1>${seg}</div><div class="empty">Chargement…</div>`;
+  const days = Object.entries(C.days);
+  const price = C.price;
+  if (!days.length) {
+    return `<div class="head"><h1>Consommation</h1>${seg}</div><div class="card"><div class="empty">Les relevés des compteurs viennent de commencer.<br>Les premiers chiffres apparaîtront d'ici quelques heures.</div></div>`;
+  }
+  const now = new Date();
+  const ym = now.toISOString().slice(0, year ? 4 : 7);
+  const inPeriod = days.filter(([d]) => d.startsWith(ym));
+  const sum = (k, arr = inPeriod) => arr.reduce((a, [, v]) => a + (v[k] || 0), 0);
+  const tot = sum("total") || sum("heating") + sum("dhw");
+  let bars, labels;
+  if (year) {
+    const months = {};
+    days.forEach(([d, v]) => { const m = d.slice(0, 7); months[m] = months[m] || { heating: 0, dhw: 0 }; months[m].heating += v.heating || 0; months[m].dhw += v.dhw || 0; });
+    bars = Object.entries(months).slice(-12);
+    labels = [bars[0]?.[0], bars[bars.length - 1]?.[0]].map((m) => (m ? new Date(m + "-01").toLocaleDateString("fr-FR", { month: "short" }) : ""));
+  } else {
+    bars = days.slice(-14);
+    labels = [dayName(bars[0][0], { day: "numeric", month: "short" }), "hier"];
+  }
+  const max = Math.max(1, ...bars.map(([, v]) => (v.heating || 0) + (v.dhw || 0)));
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const est = !year && inPeriod.length ? (tot / inPeriod.length) * daysInMonth : null;
+  return `
+  <div class="head"><h1>Consommation</h1>${seg}</div>
+  <div class="card">
+    <div class="small muted">${year ? now.getFullYear() : now.toLocaleDateString("fr-FR", { month: "long" })}, ${inPeriod.length} jour(s) relevé(s)</div>
+    <div class="row" style="justify-content:flex-start;align-items:baseline;gap:14px">
+      <div style="font-size:40px;font-weight:700;letter-spacing:-1px">${num(tot, 0)} <span class="muted" style="font-size:16px;font-weight:500">kWh</span></div>
+      <div style="font-size:24px;font-weight:700;color:var(--accent)">${num(tot * price, 2)} €</div>
+    </div>
+    <div class="legend"><span><i style="background:var(--accent)"></i>Chauffage ${num(sum("heating"), 0)} kWh</span><span><i style="background:var(--blue)"></i>Eau chaude ${num(sum("dhw"), 0)} kWh</span></div>
+    ${est ? `<div class="small muted">Fin de mois estimée : ~${num(est, 0)} kWh · ~${num(est * price, 0)} € · prix ${num(price, 3)} €/kWh</div>` : ""}
+  </div>
+  <div class="card">
+    <div class="row" style="font-size:14px"><b>${year ? "12 derniers mois" : "14 derniers jours"}</b><span class="muted">kWh / ${year ? "mois" : "jour"} · max ${num(max, 0)}</span></div>
+    <div class="chart" role="img" aria-label="Consommation par ${year ? "mois" : "jour"}">
+      ${bars.map(([d, v]) => `<div class="col" title="${d} : ${num((v.heating || 0) + (v.dhw || 0))} kWh"><div class="h" style="height:${((v.heating || 0) / max) * 118}px"></div><div class="d" style="height:${((v.dhw || 0) / max) * 118}px"></div></div>`).join("")}
+    </div>
+    <div class="ticks"><span>${labels[0] || ""}</span><span>${labels[1] || ""}</span></div>
+  </div>
+  <div class="banner info">Calculé à partir des 3 compteurs de gaz de la chaudière (total, chauffage, eau chaude), relevés par le serveur. Estimation de la chaudière, pas la facture.</div>`;
+}
+
+// ------------------------------------------------------------ diagnostic
+function deviceCard(title, role, rows) {
+  const a = S.status.ages[role];
+  const stale = S.settings ? S.settings.stale_minutes * 60 : 900;
+  const color = a == null ? "var(--muted)" : a > stale ? "var(--amber-text)" : "var(--green)";
+  return `<div class="card" style="gap:0;padding:10px 16px">
+    <div class="row" style="padding-bottom:4px"><b style="font-size:15px">${title}</b><span class="small" style="font-weight:600;color:${color}">● reçu il y a ${ago(a)}</span></div>
+    ${rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`).join("")}</div>`;
+}
+
+function viewDiag() {
+  const st = S.status;
+  const c = st.connection;
+  const ok = (b, t) => `<b style="font-size:13px;color:${b ? "var(--green)" : "var(--red)"}">● ${t}</b>`;
+  const z = st.zone;
+  const modeFr = { internalScheduling: "programme", manu: "manuel", absence: "absence", eco: "éco", comfort: "confort", stop: "arrêt", auto: "auto", externalScheduling: "externe" };
+  const lc = st.last_command;
+  return `
+  <div class="head"><h1>Diagnostic</h1>${healthBadge(st)}</div>
+  ${dryRunBanner(st)}
+  <div class="card" style="flex-direction:row;justify-content:space-between;font-size:12px;color:var(--muted)">
+    <div style="display:flex;flex-direction:column;align-items:center;gap:2px;flex:1"><span>Serveur</span>${ok(true, "OK")}</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:2px;flex:1"><span>Cloud</span>${ok(c.cloud, c.cloud ? `${Math.round(c.latency_ms || 0)} ms` : "erreur")}</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:2px;flex:1"><span>Box</span>${ok(c.gateway, c.gateway ? "en ligne" : "hors ligne")}</div>
+  </div>
+  ${c.error && !c.cloud ? `<div class="banner err" style="font-size:13px">${esc(c.error)}</div>` : ""}
+  ${deviceCard("Zone 1 · thermostat", "zone", [
+    ["Température", deg(st.room.temp)],
+    ["Consigne effective", deg(z.effective_target)],
+    ["Confort / éco", `${deg(z.comfort)} / ${deg(z.eco)}`],
+    ["Mode · profil", `${modeFr[z.mode] || z.mode || "—"} · ${z.profile || "—"}`],
+    ["Dérogation", z.derogation ? `oui · ${deg(z.derogated_target)}` : "non"],
+  ])}
+  ${deviceCard("Chaudière", "boiler", [
+    ["Code erreur", st.boiler.error_code == 0 ? "0 (aucun)" : `<span style="color:var(--red)">${esc(st.boiler.error_code)}</span>`],
+    ["Fonctionnement", st.boiler.operating_mode === "heating" ? "chauffage" : esc(st.boiler.operating_mode)],
+    ["Signal radio", `${esc(st.boiler.rssi_level)} (${num(st.boiler.rssi, 0)})`],
+  ])}
+  ${deviceCard("Eau chaude", "dhw", [
+    ["Cible", `${num(st.dhw.target, 0)}° · ${esc(st.dhw.mode)}`],
+    ["Marche · boost", `${st.dhw.on ? "oui" : "non"} · ${st.dhw.boost ? "oui" : "non"}`],
+  ])}
+  ${lc ? `<div class="card" style="gap:4px"><b style="font-size:13px">Dernière commande · ${hm(lc.ts * 1000)}</b><span class="small">${esc(lc.reason)}</span><span class="small" style="color:${lc.status === "completed" ? "var(--green)" : lc.status === "failed" || lc.status === "error" ? "var(--red)" : "var(--muted)"}">${{ completed: "confirmée", sent: "envoyée, en attente", simulated: "simulée", failed: "refusée", error: "échec d'envoi", sending: "envoi…" }[lc.status] || lc.status}${lc.done_ts ? ` en ${Math.round(lc.done_ts - lc.ts)} s` : ""}</span></div>` : ""}
+  <div class="grid2"><button class="pill" data-act="resend">Renvoyer ${deg(st.plan?.target)}</button><button class="pill primary" data-act="refresh">Relire maintenant</button></div>
+  <a href="#/journal" class="card" style="flex-direction:row;align-items:center;gap:12px">
+    <div class="grow" style="flex:1;display:flex;flex-direction:column;gap:2px"><b style="font-size:15px">Journal</b><span class="small muted">${st.alerts_24h ? `${st.alerts_24h} alerte(s) ces dernières 24 h` : "Aucune alerte ces dernières 24 h"}</span></div>
+    ${st.alerts_24h ? `<span class="badge b-err" style="padding:2px 8px">${st.alerts_24h}</span>` : ""}<span class="muted" style="font-size:20px">›</span></a>
+  <a href="/api/raw" target="_blank" class="small" style="color:var(--accent);text-align:center;text-decoration:underline;padding:8px">Voir le JSON brut de tous les états</a>`;
+}
+
+function viewJournal() {
+  const J = S.journal || [];
+  const f = (label, q) => `<button class="pill sm" style="${S.jfilter === q ? "background:var(--text);color:#fff;border-color:var(--text)" : ""}" data-act="jfilter" data-q="${q}">${label}</button>`;
+  const groups = {};
+  J.forEach((e) => { const d = new Date(e.ts * 1000).toDateString(); (groups[d] = groups[d] || []).push(e); });
+  const today = new Date().toDateString();
+  const yest = new Date(Date.now() - 86400000).toDateString();
+  return `
+  <div class="head" style="justify-content:flex-start"><a href="#/diagnostic" class="round sm" aria-label="Retour au diagnostic">${svg("back", 20)}</a><h1 style="flex:1">Journal</h1><button class="pill sm" data-act="export">Exporter</button></div>
+  <div class="chips">${f("Tout", "")}${f("Alertes", "level=error")}${f("Commandes", "kind=command")}${f("Thermostat", "kind=thermostat")}${f("Connexion", "kind=connection")}</div>
+  ${J.length ? Object.entries(groups).map(([d, items]) => `
+    <h2 class="sec">${d === today ? "AUJOURD'HUI" : d === yest ? "HIER" : new Date(d).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }).toUpperCase()}</h2>
+    <div class="list" style="padding:0 14px">${items.map((e) => `<details class="log ${e.level}" style="display:block"><summary style="display:flex;gap:10px;list-style:none;cursor:pointer"><span class="t">${hm(e.ts * 1000)}</span><span style="flex:1">${esc(e.message)}</span></summary>${e.details ? `<pre class="json">${esc(JSON.stringify(e.details, null, 2))}</pre>` : ""}</details>`).join("")}</div>`).join("") : `<div class="empty">Rien dans le journal pour ce filtre.</div>`}`;
+}
+
+// ------------------------------------------------------------ réglages
+function sw(key, on, label) {
+  return `<label class="switch"><input type="checkbox" role="switch" aria-label="${esc(label)}" data-set="${key}" ${on ? "checked" : ""}><span></span></label>`;
+}
+function item(icon, cls, title, sub, right) {
+  return `<div class="item"><span class="ico ${cls}">${svg(icon)}</span><div class="grow"><span style="font-size:15px">${title}</span>${sub ? `<span class="small muted">${sub}</span>` : ""}</div>${right}</div>`;
+}
+
+function viewSettings() {
+  const st = S.status;
+  const s = S.settings || {};
+  const pushOn = S.pushState === "on";
+  const pol = s.override_policy;
+  const seg = (v, label) => `<button role="radio" aria-checked="${pol === v}" data-act="policy" data-v="${v}">${label}</button>`;
+  const cold = S.planning?.cold || {};
+  return `
+  <h1>Réglages</h1>
+  <h2 class="sec">Compte et serveur</h2>
+  <div class="list">
+    ${item("user", "", esc(st.user || "inconnu"), "connecté via Authelia", "")}
+    ${item("cloud", "", "Compte Cozytouch", st.connection.cloud ? "connecté" : "déconnecté", `<button class="pill sm" data-act="reconnect">Reconnecter</button>`)}
+    ${item("plug", st.dry_run ? "red" : "", "Envoi réel à la chaudière", st.dry_run ? "désactivé : mode simulation" : "activé", sw("live_mode", !st.dry_run, "Envoi réel à la chaudière"))}
+  </div>
+  <h2 class="sec">Tarif et données</h2>
+  <div class="list">
+    ${item("euro", "", "Prix du gaz", "pour la page Conso", `<label class="small muted" style="display:flex;align-items:center;gap:6px"><input class="field" style="width:76px;text-align:right" inputmode="decimal" aria-label="Prix du gaz en euros par kWh" data-num="gas_price" value="${num(s.gas_price, 3)}">€/kWh</label>`)}
+    ${item("clock", "", "Donnée jugée ancienne après", "pastille orange au-delà", `<label class="small muted" style="display:flex;align-items:center;gap:6px"><input class="field" style="width:56px;text-align:right" inputmode="numeric" aria-label="Minutes" data-num="stale_minutes" value="${s.stale_minutes}">min</label>`)}
+  </div>
+  <h2 class="sec">Notifications</h2>
+  <div class="list">
+    ${item("alert", "red", "Défaut chaudière", "", sw("notify_boiler_error", s.notify_boiler_error, "Défaut chaudière"))}
+    ${item("wifi", "red", "Box ou cloud hors ligne", "", sw("notify_gateway", s.notify_gateway, "Box ou cloud hors ligne"))}
+    ${item("bell", "red", "Commande refusée", "", sw("notify_command", s.notify_command, "Commande refusée"))}
+    ${item("temp", "red", "Pièce trop froide", "sous 16 °C", sw("notify_cold_room", s.notify_cold_room, "Pièce trop froide"))}
+  </div>
+  <div class="row" style="padding:0 4px"><span class="small muted">${pushOn ? "Notifications activées sur cet appareil" : S.pushState === "denied" ? "Notifications bloquées par le navigateur" : "Notifications non activées sur cet appareil"}</span>
+    ${pushOn ? `<button class="pill sm" data-act="push-test">Tester</button>` : `<button class="pill sm primary" data-act="push-on">Activer</button>`}</div>
+  <h2 class="sec">Changement au thermostat</h2>
+  <div class="card">
+    <div class="row" style="justify-content:flex-start;gap:12px"><span class="ico vio">${svg("thermo")}</span><span style="font-size:15px;flex:1">Respecter un changement fait à la main</span></div>
+    <div class="seg" role="radiogroup" aria-label="Durée">${seg("until_slot", "Jusqu'au créneau")}${seg("2h", "2 h")}${seg("ignore", "Jamais")}</div>
+    <div class="row"><span style="font-size:14px">Me prévenir</span>${sw("notify_thermostat", s.notify_thermostat, "Me prévenir d'un changement au thermostat")}</div>
+  </div>
+  <h2 class="sec">Absence et météo</h2>
+  <div class="list">
+    ${item("palm", "", "Relancer le chauffage avant le retour", "", `<label class="small muted" style="display:flex;align-items:center;gap:6px"><input class="field" style="width:48px;text-align:right" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}">h</label>`)}
+    ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<button class="pill sm" data-act="geo">Ma position</button>`)}
+  </div>
+  <p class="small muted" style="text-align:center">Chaudière · v0.1</p>`;
+}
+
+// -------------------------------------------------------------- fenêtres
+function openSheet(title, body, footer = "") {
+  closeSheet();
+  const o = document.createElement("div");
+  o.className = "overlay";
+  o.id = "sheet";
+  o.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="grip"></div>
+    <div class="row"><h2>${esc(title)}</h2><button class="round sm" style="background:var(--soft);border:none" aria-label="Fermer" data-act="close">${svg("close")}</button></div>
+    ${body}${footer}</div>`;
+  o.addEventListener("click", (e) => { if (e.target === o) closeSheet(); });
+  document.body.appendChild(o);
+  document.body.style.overflow = "hidden";
+}
+function closeSheet() {
+  document.getElementById("sheet")?.remove();
+  document.body.style.overflow = "";
+}
+const stepper = (id, value, unit, label, step = 0.5) =>
+  `<div class="row"><span style="font-size:14px;flex:1">${label}</span><div class="row" style="gap:8px"><button class="round sm" aria-label="Moins" data-step="${id}" data-d="-${step}">−</button><span style="min-width:72px;text-align:center"><input class="field num" id="${id}" inputmode="decimal" value="${value}" aria-label="${esc(label)}"> <span class="small">${unit}</span></span><button class="round sm" aria-label="Plus" data-step="${id}" data-d="${step}">+</button></div></div>`;
+const val = (id) => parseFloat(String(document.getElementById(id).value).replace(",", "."));
+
+function sheetAbsence() {
+  const a = S.status.absence;
+  const days = a ? Math.max(1, Math.round((a.return_ts - Date.now() / 1000) / 86400)) : 7;
+  const ret = a ? hm(a.return_ts * 1000) : "18:00";
+  openSheet("Je pars", `
+    <div class="small muted">Départ : <b style="color:var(--text)">maintenant</b> (${dayName(Date.now())}, ${hm(Date.now())})</div>
+    ${stepper("ab-days", days, "jours", "<b>Absent pendant</b>", 1)}
+    <div class="row"><span style="font-size:14px">Retour le <b id="ab-date"></b> à</span><input class="field" type="time" id="ab-time" value="${ret}" aria-label="Heure de retour"></div>
+    ${stepper("ab-temp", num(a?.temp ?? 12), "°", "Consigne pendant l'absence")}
+    <div class="row"><span style="font-size:14px">Eau chaude</span><div class="seg" role="radiogroup" aria-label="Eau chaude pendant l'absence"><button role="radio" aria-checked="${a ? a.dhw_off : true}" data-act="dhw-choice" data-v="1">Coupée</button><button role="radio" aria-checked="${a ? !a.dhw_off : false}" data-act="dhw-choice" data-v="0">Normale</button></div></div>
+    <div class="small muted" id="ab-sum"></div>`,
+    `<div class="actions"><button class="pill" data-act="close">Annuler</button><button class="pill primary" data-act="absence-go">Partir</button></div>`);
+  updateAbsenceSummary();
+}
+function updateAbsenceSummary() {
+  const d = val("ab-days");
+  const t = document.getElementById("ab-time").value || "18:00";
+  const ret = new Date();
+  ret.setDate(ret.getDate() + (isNaN(d) ? 0 : d));
+  ret.setHours(+t.slice(0, 2), +t.slice(3), 0, 0);
+  document.getElementById("ab-date").textContent = dayName(ret);
+  const pre = S.settings?.absence_preheat_h ?? 3;
+  const relance = new Date(ret.getTime() - pre * 3600000);
+  document.getElementById("ab-sum").innerHTML = `Chauffage relancé à <b>${hm(relance)}</b> pour être au chaud à ${hm(ret)}. L'absence est gérée par la chaudière elle-même : elle s'applique même si le serveur s'arrête.`;
+}
+
+function sheetCold() {
+  const c = S.planning.cold;
+  openSheet("Adapter au froid", `
+    <div class="row"><span style="font-size:14px">Activer l'adaptation au froid</span><label class="switch"><input type="checkbox" role="switch" id="cold-on" ${c.enabled ? "checked" : ""} aria-label="Activer"><span></span></label></div>
+    ${stepper("cold-th", num(c.threshold), "°C", "Seuil de froid dehors")}
+    ${stepper("cold-min", num(c.min_temp), "°", "Ne pas descendre sous")}
+    ${stepper("cold-adv", c.advance_min, "min", "Avancer la chauffe du matin", 15)}
+    <div class="small muted">${c.lat == null ? "<b style='color:var(--red-text)'>Position non définie</b> : renseigne-la dans Réglages pour lire la météo." : `Dehors : <b style="color:var(--text)">${S.planning.outside.temp != null ? num(S.planning.outside.temp) + " °C" : "en attente"}</b>${S.planning.cold_active ? " · <b style='color:#1D4ED8'>en train de s'appliquer</b>" : ""}.`}<br>Si la météo est indisponible plus de 3 h, le planning normal reprend.</div>`,
+    `<div class="actions"><button class="pill" data-act="close">Annuler</button><button class="pill primary" data-act="cold-save">Enregistrer</button></div>`);
+}
+
+function sheetSlot(i) {
+  const P = S.planning;
+  const day = S.day ?? todayIdx();
+  const s = i >= 0 ? P.week[String(day)][i] : { start: "12:00", preset: P.presets[0].id };
+  openSheet(i >= 0 ? `Créneau de ${s.start}` : "Nouveau créneau", `
+    <div class="row"><span style="font-size:14px">Début</span><input class="field" type="time" id="slot-time" value="${s.start}" ${s.start === "00:00" && i === 0 ? "disabled" : ""} aria-label="Heure de début"></div>
+    <div class="chips" role="radiogroup" aria-label="Consigne">${P.presets.map((p) => `<button class="chip" role="radio" aria-checked="${p.id === s.preset}" style="${p.id === s.preset ? "border:2px solid var(--accent);background:var(--accent-bg);font-weight:600" : ""}" data-act="slot-preset" data-id="${esc(p.id)}"><span class="sw" style="background:${p.color}"></span>${esc(p.name)} ${deg(p.temp)}</button>`).join("")}</div>
+    <input type="hidden" id="slot-preset" value="${esc(s.preset)}">`,
+    `<div class="actions">${i > 0 ? `<button class="pill" style="color:var(--red)" data-act="slot-del" data-i="${i}">Supprimer</button>` : `<button class="pill" data-act="close">Annuler</button>`}<button class="pill primary" data-act="slot-save" data-i="${i}">Enregistrer</button></div>`);
+}
+
+function sheetPreset(id) {
+  const p = S.planning.presets.find((x) => x.id === id) || { id: "", name: "", temp: 19, color: COLORS[S.planning.presets.length % COLORS.length] };
+  openSheet(id ? `Consigne « ${p.name} »` : "Nouvelle consigne", `
+    <div class="row"><span style="font-size:14px">Nom</span><input class="field" id="pr-name" value="${esc(p.name)}" maxlength="20" aria-label="Nom" style="width:160px"></div>
+    ${stepper("pr-temp", num(p.temp), "°", "Température")}
+    <div class="row"><span style="font-size:14px">Couleur</span><div class="chips" role="radiogroup" aria-label="Couleur">${COLORS.map((c) => `<button role="radio" aria-checked="${c === p.color}" aria-label="${c}" data-act="pr-color" data-c="${c}" style="width:32px;height:32px;border-radius:50%;background:${c};border:${c === p.color ? "3px solid var(--text)" : "none"}"></button>`).join("")}</div></div>
+    <input type="hidden" id="pr-color" value="${p.color}">`,
+    `<div class="actions">${id ? `<button class="pill" style="color:var(--red)" data-act="pr-del" data-id="${esc(id)}">Supprimer</button>` : `<button class="pill" data-act="close">Annuler</button>`}<button class="pill primary" data-act="pr-save" data-id="${esc(id)}">Enregistrer</button></div>`);
+}
+
+function sheetCopy() {
+  const day = S.day ?? todayIdx();
+  openSheet(`Copier ${DAYS[day].toLowerCase()} vers…`, `<div class="list">${DAYS.map((d, i) => i === day ? "" : `<label class="item"><span style="flex:1">${d}</span><input type="checkbox" class="copy-day" value="${i}" style="width:22px;height:22px;accent-color:var(--accent)"></label>`).join("")}</div>`,
+    `<div class="actions"><button class="pill" data-act="close">Annuler</button><button class="pill primary" data-act="copy-go">Copier</button></div>`);
+}
+
+// -------------------------------------------------------------- actions
+document.addEventListener("click", async (e) => {
+  const el = e.target.closest("[data-act],[data-step]");
+  if (!el) return;
+  if (el.dataset.step) {
+    const inp = document.getElementById(el.dataset.step);
+    const v = parseFloat(String(inp.value).replace(",", ".")) || 0;
+    const step = parseFloat(el.dataset.d);
+    inp.value = String(Math.round((v + step) * 10) / 10).replace(".", ",");
+    if (el.dataset.step === "ab-days") { inp.value = Math.max(1, Math.min(60, Math.round(v + step))); updateAbsenceSummary(); }
+    return;
+  }
+  const a = el.dataset.act;
+  const P = S.planning;
+  const day = S.day ?? todayIdx();
+  switch (a) {
+    case "close": return closeSheet();
+    case "refresh": return act(() => api("/api/refresh", { method: "POST" }), "Relecture faite");
+    case "resend": return act(() => api("/api/resend", { method: "POST" }), "Consigne renvoyée");
+    case "reconnect": return act(() => api("/api/reconnect", { method: "POST" }), "Reconnexion en cours");
+    case "back": S.pending = null; return act(() => api("/api/back-to-planning", { method: "POST" }), "Retour au planning");
+    case "sp": return changeSetpoint(parseFloat(el.dataset.d));
+    case "boost":
+      if (!confirm(S.status.dhw.boost ? "Arrêter le boost d'eau chaude ?" : "Lancer un boost d'eau chaude ?")) return;
+      return act(() => api("/api/dhw/boost", { method: "POST", body: { on: !S.status.dhw.boost } }), "Demande envoyée");
+    case "absence": return sheetAbsence();
+    case "absence-stop":
+      if (!confirm("Mettre fin à l'absence maintenant ?")) return;
+      return act(() => api("/api/absence", { method: "DELETE" }), "Bon retour !");
+    case "dhw-choice":
+      el.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", b === el));
+      return;
+    case "absence-go": {
+      const dhwOff = document.querySelector('[data-act="dhw-choice"][aria-checked="true"]')?.dataset.v === "1";
+      const body = { days: Math.round(val("ab-days")), return_time: document.getElementById("ab-time").value, temp: val("ab-temp"), dhw_off: dhwOff };
+      closeSheet();
+      return act(() => api("/api/absence", { method: "POST", body }), "Bonnes vacances !");
+    }
+    case "cold": return sheetCold();
+    case "cold-save": {
+      const body = { enabled: document.getElementById("cold-on").checked, threshold: val("cold-th"), min_temp: val("cold-min"), advance_min: Math.round(val("cold-adv")) };
+      closeSheet();
+      await act(() => api("/api/cold", { method: "PUT", body }), "Enregistré");
+      S.planning = await api("/api/planning");
+      return render();
+    }
+    case "day": S.day = +el.dataset.i; return render();
+    case "slot": return sheetSlot(+el.dataset.i);
+    case "slot-preset":
+      el.parentElement.querySelectorAll("button").forEach((b) => { const on = b === el; b.setAttribute("aria-checked", on); b.style.cssText = on ? "border:2px solid var(--accent);background:var(--accent-bg);font-weight:600" : ""; });
+      document.getElementById("slot-preset").value = el.dataset.id;
+      return;
+    case "slot-save": {
+      const i = +el.dataset.i;
+      const week = structuredClone(P.week);
+      const slots = week[String(day)];
+      const slot = { start: document.getElementById("slot-time").value || "00:00", preset: document.getElementById("slot-preset").value };
+      if (i >= 0) slots[i] = slot; else slots.push(slot);
+      return savePlanning(P.presets, week);
+    }
+    case "slot-del": {
+      const week = structuredClone(P.week);
+      week[String(day)].splice(+el.dataset.i, 1);
+      return savePlanning(P.presets, week, "Créneau supprimé");
+    }
+    case "preset": return sheetPreset(el.dataset.id);
+    case "pr-color":
+      el.parentElement.querySelectorAll("button").forEach((b) => { b.style.border = b === el ? "3px solid var(--text)" : "none"; b.setAttribute("aria-checked", b === el); });
+      document.getElementById("pr-color").value = el.dataset.c;
+      return;
+    case "pr-save": {
+      const presets = structuredClone(P.presets);
+      const name = document.getElementById("pr-name").value.trim() || "Consigne";
+      const data = { name, temp: val("pr-temp"), color: document.getElementById("pr-color").value };
+      if (el.dataset.id) Object.assign(presets.find((p) => p.id === el.dataset.id), data);
+      else presets.push({ id: name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "") + "-" + Date.now().toString(36).slice(-4), ...data });
+      return savePlanning(presets, P.week, "Consigne enregistrée");
+    }
+    case "pr-del": {
+      const used = Object.values(P.week).some((d) => d.some((s) => s.preset === el.dataset.id));
+      if (used) return toast("Cette consigne est utilisée dans le planning", true);
+      return savePlanning(P.presets.filter((p) => p.id !== el.dataset.id), P.week, "Consigne supprimée");
+    }
+    case "copy-day": return sheetCopy();
+    case "copy-go": {
+      const week = structuredClone(P.week);
+      document.querySelectorAll(".copy-day:checked").forEach((c) => { week[c.value] = structuredClone(week[String(day)]); });
+      return savePlanning(P.presets, week, "Journée copiée");
+    }
+    case "conso-mode": S.consoMode = el.dataset.m; S.conso = null; return refresh();
+    case "jfilter": S.jfilter = el.dataset.q; return refresh();
+    case "export": {
+      const blob = new Blob([JSON.stringify(await api("/api/journal?limit=1000"), null, 2)], { type: "application/json" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `journal-chaudiere-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      return;
+    }
+    case "policy": return saveSetting({ override_policy: el.dataset.v });
+    case "geo":
+      if (!navigator.geolocation) return toast("Géolocalisation indisponible", true);
+      return navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          await act(() => api("/api/cold", { method: "PUT", body: { lat: +pos.coords.latitude.toFixed(3), lon: +pos.coords.longitude.toFixed(3) } }), "Position enregistrée");
+          S.planning = await api("/api/planning");
+          render();
+        },
+        () => toast("Position refusée", true),
+      );
+    case "push-on": return enablePush();
+    case "push-test": return act(() => api("/api/push/test", { method: "POST" }), (r) => (r.sent ? "Notification envoyée" : "Aucun appareil abonné"));
+  }
+});
+
+document.addEventListener("change", async (e) => {
+  const el = e.target;
+  if (el.dataset.set) {
+    if (el.dataset.set === "live_mode" && el.checked && !confirm("Activer l'envoi réel ? Le serveur va écrire le programme et les consignes dans ta chaudière.")) {
+      el.checked = false;
+      return;
+    }
+    return saveSetting({ [el.dataset.set]: el.checked });
+  }
+  if (el.dataset.num) {
+    const v = parseFloat(el.value.replace(",", "."));
+    if (isNaN(v)) return toast("Valeur invalide", true);
+    return saveSetting({ [el.dataset.num]: v });
+  }
+  if (el.id === "ab-time" || el.id === "ab-days") updateAbsenceSummary();
+});
+document.addEventListener("input", (e) => { if (e.target.id === "ab-days") updateAbsenceSummary(); });
+
+async function saveSetting(body) {
+  try {
+    S.settings = await api("/api/settings", { method: "PUT", body });
+    toast("Enregistré");
+    refresh();
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+// ------------------------------------------------------------ notifications
+async function pushState() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return (S.pushState = "unsupported");
+  if (Notification.permission === "denied") return (S.pushState = "denied");
+  const reg = await navigator.serviceWorker.ready;
+  S.pushState = (await reg.pushManager.getSubscription()) ? "on" : "off";
+}
+async function enablePush() {
+  try {
+    if (!("PushManager" in window)) throw new Error("Notifications non supportées. Sur iPhone, installe d'abord l'appli sur l'écran d'accueil.");
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error("Notifications refusées");
+    const { key } = await api("/api/push/key");
+    if (!key) throw new Error("Clés de notification absentes côté serveur");
+    const reg = await navigator.serviceWorker.ready;
+    const raw = atob(key.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (key.length % 4)) % 4));
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+    await api("/api/push/subscribe", { method: "POST", body: sub.toJSON() });
+    S.pushState = "on";
+    toast("Notifications activées");
+    render();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+// ------------------------------------------------------------------ démarrage
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(() => pushState().then(render)).catch(() => {});
+}
+refresh();
+setInterval(() => { if (document.visibilityState === "visible" && !document.getElementById("sheet")) refresh(); }, 15000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
