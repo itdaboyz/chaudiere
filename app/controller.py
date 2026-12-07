@@ -36,6 +36,7 @@ class Controller:
         self._tasks: list[asyncio.Task] = []
         self._kick = asyncio.Event()
         self._mode_warned = False
+        self._off_low_since: float | None = None
         self.room_hist: list[tuple[float, float]] = []  # (ts, °C) de la sonde, 3 dernières heures
         boiler.on(self._on_event)
 
@@ -154,6 +155,12 @@ class Controller:
                     self.db.set_setting("thermostat_override", None)
                     self.db.log("info", "thermostat", "Fin du changement fait au thermostat, retour au planning")
                     self.kick()
+            if "core:HeatingOnOffState" in ch:
+                old, new = ch["core:HeatingOnOffState"]
+                room = self.boiler.state("sensor", "core:TemperatureState")
+                target, _ = self.current_target()
+                self.db.log("info", "boiler", f"État chauffage de la zone : {old} → {new}",
+                            {"pièce": room, "consigne": target, "mode": self.boiler.state("zone", "io:PassAPCHeatingModeState")})
         if kind == "states" and data["role"] == "boiler" and "core:ErrorCodeState" in data["changed"]:
             old, new = data["changed"]["core:ErrorCodeState"]
             if new not in (0, "0", None):
@@ -293,7 +300,33 @@ class Controller:
                                "Mode été : chauffage coupé, eau chaude conservée" if summer else "Chauffage rallumé (fin du mode été)")
             if res.get("status") in ("sent", "simulated"):
                 self.db.set_setting("season_applied", want)
+        elif not summer:
+            await self._heating_guard()
         return summer
+
+    async def _heating_guard(self) -> None:
+        """Filet de sécurité en hiver : chauffage « off » alors que la pièce est nettement sous la consigne.
+
+        Si « off » voulait juste dire « pas de demande », ce cas n'arrive pas. S'il arrive pendant
+        20 minutes, on rallume (au plus une fois par heure) et on le note dans le journal.
+        """
+        b = self.boiler
+        room = b.state("sensor", "core:TemperatureState")
+        target, src = self.current_target()
+        low = (b.state("zone", "core:HeatingOnOffState") == "off" and room is not None and target is not None
+               and float(room) < float(target) - 0.5)
+        if not low:
+            self._off_low_since = None
+            return
+        now = time.time()
+        if self._off_low_since is None:
+            self._off_low_since = now
+            return
+        if now - self._off_low_since >= 20 * 60 and not b.recent_command("zone", "setHeatingOnOffState", 3600):
+            await b.send("zone", [("setHeatingOnOffState", ["on"])],
+                         f"Chauffage trouvé coupé avec {float(room):.1f} °C pour {float(target):.1f} °C demandés : rallumé")
+            self.notifier.send("heating_off", "Chauffage rallumé",
+                               f"Il était coupé avec {float(room):.1f} °C dans la pièce.", "/#/diagnostic")
 
     async def _dhw(self, now: datetime) -> None:
         """Eau chaude : températures confort/éco, et la nuit éco (confort réécrit) ou coupée."""
