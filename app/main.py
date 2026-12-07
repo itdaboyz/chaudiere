@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import planner as P
@@ -407,6 +407,31 @@ def manifest() -> FileResponse:
     return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
 
 
+def _asset_version() -> str:
+    """Empreinte des fichiers de l'interface : change à chaque nouvelle image, force le rechargement."""
+    import hashlib
+
+    h = hashlib.sha1()
+    for name in ("app.js", "style.css", "sw.js", "manifest.webmanifest"):
+        h.update((STATIC / name).read_bytes())
+    return h.hexdigest()[:10]
+
+
+ASSET_VERSION = _asset_version()
+
+
+@app.middleware("http")
+async def no_stale_assets(request: Request, call_next):
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/") or request.url.path in ("/sw.js", "/manifest.webmanifest"):
+        # Toujours revalider auprès du serveur (ETag) : jamais de vieille version servie du cache.
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+def index() -> HTMLResponse:
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    for name in ("app.js", "style.css"):
+        html = html.replace(f"/static/{name}", f"/static/{name}?v={ASSET_VERSION}")
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
