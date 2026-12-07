@@ -295,7 +295,7 @@ class Controller:
         applied = self.setting("season_applied")
         if applied is None and not summer:
             self.db.set_setting("season_applied", "winter")  # premier démarrage : on ne touche à rien
-        elif applied != want and not b.recent_command("zone", "setHeatingOnOffState", 600):
+        elif applied != want and not b.recent_command("zone", "setHeatingOnOffState", 60):
             res = await b.send("zone", [("setHeatingOnOffState", ["off" if summer else "on"])],
                                "Mode été : chauffage coupé, eau chaude conservée" if summer else "Chauffage rallumé (fin du mode été)")
             if res.get("status") in ("sent", "simulated"):
@@ -307,14 +307,14 @@ class Controller:
     async def _heating_guard(self) -> None:
         """Filet de sécurité en hiver : chauffage « off » alors que la pièce est nettement sous la consigne.
 
-        Si « off » voulait juste dire « pas de demande », ce cas n'arrive pas. S'il arrive pendant
-        20 minutes, on rallume (au plus une fois par heure) et on le note dans le journal.
+        La Naema ne se rallume pas d'elle-même : si la pièce passe sous la consigne alors que le
+        chauffage est « off » depuis 5 minutes, on le rallume (au plus une fois par 30 min).
         """
         b = self.boiler
         room = b.state("sensor", "core:TemperatureState")
         target, src = self.current_target()
         low = (b.state("zone", "core:HeatingOnOffState") == "off" and room is not None and target is not None
-               and float(room) < float(target) - 0.5)
+               and float(room) < float(target) - 0.1)
         if not low:
             self._off_low_since = None
             return
@@ -322,7 +322,7 @@ class Controller:
         if self._off_low_since is None:
             self._off_low_since = now
             return
-        if now - self._off_low_since >= 20 * 60 and not b.recent_command("zone", "setHeatingOnOffState", 3600):
+        if now - self._off_low_since >= 5 * 60 and not b.recent_command("zone", "setHeatingOnOffState", 1800):
             await b.send("zone", [("setHeatingOnOffState", ["on"])],
                          f"Chauffage trouvé coupé avec {float(room):.1f} °C pour {float(target):.1f} °C demandés : rallumé")
             self.notifier.send("heating_off", "Chauffage rallumé",
