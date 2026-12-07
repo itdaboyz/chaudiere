@@ -297,7 +297,8 @@ async def dhw_boost(body: dict = Body(...)) -> dict:
 
 @app.post("/api/heating/on")
 async def heating_on() -> dict:
-    return await S.boiler.send("zone", [("setHeatingOnOffState", ["on"])], "Chauffage rallumé (demandé dans l'appli)")
+    return await S.boiler.send("zone", [("setHeatingOnOffState", ["on"]), ("setPassAPCHeatingMode", ["internalScheduling"])],
+                               "Chauffage rallumé (demandé dans l'appli)")
 
 
 @app.post("/api/refresh")

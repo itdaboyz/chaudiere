@@ -238,6 +238,15 @@ class Controller:
             return
 
         mode = b.state("zone", "io:PassAPCHeatingModeState")
+        if mode == "stop":
+            # En hiver, une zone à l'arrêt ne repart jamais d'elle-même : on la remet sur le programme.
+            if not b.recent_command("zone", "setPassAPCHeatingMode", 600):
+                res = await b.send("zone", [("setHeatingOnOffState", ["on"]), ("setPassAPCHeatingMode", ["internalScheduling"])],
+                                   "Chauffage trouvé à l'arrêt (stop) en hiver : remis sur le programme")
+                if res.get("status") == "sent":
+                    self.notifier.send("heating_off", "Chauffage rallumé",
+                                       "La chaudière était à l'arrêt. Elle est remise sur le programme.", "/#/diagnostic")
+            return
         if mode not in ("internalScheduling", None):
             if not self._mode_warned:
                 self.db.log("warning", "planning",

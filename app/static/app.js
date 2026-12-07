@@ -220,7 +220,8 @@ function viewHome() {
   const trend = st.room.trend;
   const tempColor = diff == null || offline ? "var(--text)" : diff < -1.5 ? "#1D4ED8" : diff < -0.3 ? "#3B82F6" : diff > 0.5 ? "var(--text)" : "var(--accent)";
   // Une grande flèche à côté de la température : ↗ ça chauffe, ↘ ça redescend. Rien quand c'est à température.
-  const heatOff = !summer && !ab && !offline && st.zone && st.zone.heating_on === false;
+  const stopped = !summer && !ab && !offline && st.zone && st.zone.mode === "stop";
+  const heatOff = stopped || (!summer && !ab && !offline && st.zone && st.zone.heating_on === false);
   const arrow = summer || heatOff || diff == null || offline ? ""
     : diff < -0.2 ? `<span class="trend up" title="En chauffe${trend != null && trend > 0.05 ? `, +${num(trend)}°/h` : ""}" aria-label="En chauffe">${svg("up", 40)}</span>`
     : diff > 0.5 ? `<span class="trend down" title="Redescend" aria-label="Redescend">${svg("down", 40)}</span>` : "";
@@ -234,8 +235,8 @@ function viewHome() {
     banners += `<div class="banner err" role="alert"><div><b>${!st.connection.cloud ? "Le cloud Cozytouch ne répond plus." : "La box Cozytouch ne répond plus."}</b> La chaudière garde la dernière consigne reçue.</div>
       <div class="actions"><a href="#/diagnostic" class="pill" style="border-color:var(--red);color:var(--red-text)">Diagnostic</a><button class="pill danger" data-act="refresh">Réessayer</button></div></div>`;
   }
-  if (heatOff && diff != null && diff < -0.1) {
-    banners += `<div class="banner err" role="alert"><div><b>Chauffage coupé</b> alors que la pièce est sous la consigne. L'appli le rallume d'elle-même au bout de 5 min.</div>
+  if (stopped || (heatOff && diff != null && diff < -0.1)) {
+    banners += `<div class="banner err" role="alert"><div><b>Chauffage ${stopped ? "à l'arrêt" : "coupé"}</b>${stopped ? " (mode stop)" : " alors que la pièce est sous la consigne"}. L'appli le rallume d'elle-même${stopped ? "" : " au bout de 5 min"}.</div>
       <div class="actions"><button class="pill danger" data-act="heating-on">Rallumer</button></div></div>`;
   }
   if (st.absence) {
@@ -602,7 +603,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`)}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.7.3</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.7.4</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
