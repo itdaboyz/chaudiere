@@ -26,8 +26,9 @@ const I = {
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   chart: '<path d="M4 20V11M10 20V5M16 20v-7M22 20H2"/>',
   pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
-  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   palm: '<path d="M3 21h18M12 21V9M12 9c-4 0-7 2-8 5 3-1 5-1 8 0 3-1 5-1 8 0-1-3-4-5-8-5z"/>',
+  ski: '<path d="m8 3 4 8 5-5 5 15H2L8 3z"/><path d="M4.14 15.08c2.62-1.57 5.24-1.43 7.86.42 2.74 1.94 5.49 2 8.23.19"/>',
   snow: '<path d="M12 2v20M4 7l16 10M20 7 4 17"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
   cloud: '<path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/>',
@@ -44,6 +45,7 @@ const I = {
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>',
 };
+const tripIcon = () => { const m = new Date().getMonth(); return m >= 3 && m <= 9 ? "palm" : "ski"; };
 const svg = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 
 function toast(msg, err = false) {
@@ -218,7 +220,7 @@ function viewHome() {
       <span class="small muted">≈ ${num(st.today.eur, 2)} € · gaz</span>
     </a>
   </div>
-  ${st.absence ? "" : `<button class="pill block" style="min-height:48px" data-act="absence"><span style="color:var(--accent)">${svg("palm")}</span>Je pars</button>`}`;
+  ${st.absence ? "" : `<button class="pill block" style="min-height:48px" data-act="absence"><span style="color:var(--accent)">${svg(tripIcon())}</span>Je pars</button>`}`;
 }
 
 let spTimer = null;
@@ -263,7 +265,7 @@ function viewPlanning() {
   <div class="head"><h1>Planning</h1><button class="pill sm" data-act="copy-day">Copier vers…</button></div>
   <div class="grid2">
     <button class="card" style="border:none;text-align:left;gap:2px" data-act="absence">
-      <span class="row" style="justify-content:flex-start;gap:8px;font-weight:600;font-size:14px"><span style="color:var(--accent)">${svg("palm")}</span>Absence</span>
+      <span class="row" style="justify-content:flex-start;gap:8px;font-weight:600;font-size:14px"><span style="color:var(--accent)">${svg(tripIcon())}</span>Absence</span>
       <span class="small muted">${ab ? `Jusqu'au ${dayName(ab.return_ts * 1000)}` : "Je pars…"}</span></button>
     <button class="card" style="border:none;text-align:left;gap:2px" data-act="cold">
       <span class="row" style="justify-content:flex-start;gap:8px;font-weight:600;font-size:14px"><span style="color:#1D4ED8">${svg("snow")}</span>Adapter au froid</span>
@@ -470,7 +472,7 @@ function viewSettings() {
   </div>
   <h2 class="sec">Absence et météo</h2>
   <div class="list">
-    ${item("palm", "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
+    ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<button class="pill sm" data-act="geo">Ma position</button>`)}
   </div>
   <p class="small muted" style="text-align:center">Chaudière · v0.1</p>`;
