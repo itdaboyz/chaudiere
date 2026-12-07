@@ -35,6 +35,8 @@ const I = {
   rain: '<path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2M16 14v6M8 14v6M12 16v6"/>',
   snowc: '<path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2M8 15h.01M8 19h.01M12 17h.01M12 21h.01M16 15h.01M16 19h.01"/>',
   storm: '<path d="M6 16.3A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 .5 9M13 11l-4 6h6l-4 6"/>',
+  up: '<path d="M7 17 17 7M8 7h9v9"/>',
+  down: '<path d="M7 7l10 10M17 8v9H8"/>',
   flame: '<path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8z"/>',
   spin: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -221,8 +223,9 @@ function viewHome() {
   // Le nom du créneau (Confort, Éco…) est déjà sous la consigne : le badge ne dit que l'état de chauffe.
   if (!st.zone.heating_on) heatBadge = `<span class="badge b-acc">Chauffage coupé</span>`;
   else if (diff == null) heatBadge = "";
-  else if (diff < -0.2) heatBadge = `<span class="badge b-heat">${svg("flame", 16)}En chauffe${trend != null && trend > 0.05 ? ` · +${num(trend)}°/h` : ""}</span>`;
-  else if (diff > 0.5) heatBadge = `<span class="badge b-cool">${trend != null && trend < -0.05 ? "↘ " : ""}Redescend vers ${deg(goal)}</span>`;
+  // Résumé en flèche : ↗ vers la consigne quand ça chauffe, ↘ quand ça redescend.
+  else if (diff < -0.2) heatBadge = `<span class="badge b-heat" title="En chauffe${trend != null && trend > 0.05 ? `, +${num(trend)}°/h` : ""}" aria-label="En chauffe vers ${deg(goal)}">${svg("up", 16)}${deg(goal)}</span>`;
+  else if (diff > 0.5) heatBadge = `<span class="badge b-cool" title="Redescend" aria-label="Redescend vers ${deg(goal)}">${svg("down", 16)}${deg(goal)}</span>`;
   else heatBadge = `<span class="badge b-acc">À température</span>`;
 
   const profile = { comfort: "Confort", eco: "Éco", derogation: "Thermostat", absence: "Absence", frostprotection: "Hors-gel", manu: "Manuel", stop: "Arrêt" }[st.zone.profile] || st.zone.profile || "—";
@@ -597,7 +600,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`)}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.5</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.6</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
