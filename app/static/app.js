@@ -220,7 +220,8 @@ function viewHome() {
   const trend = st.room.trend;
   const tempColor = diff == null || offline ? "var(--text)" : diff < -1.5 ? "#1D4ED8" : diff < -0.3 ? "#3B82F6" : diff > 0.5 ? "var(--text)" : "var(--accent)";
   // Une grande flèche à côté de la température : ↗ ça chauffe, ↘ ça redescend. Rien quand c'est à température.
-  const arrow = summer || diff == null || offline ? ""
+  const heatOff = !summer && !ab && !offline && st.zone && st.zone.heating_on === false;
+  const arrow = summer || heatOff || diff == null || offline ? ""
     : diff < -0.2 ? `<span class="trend up" title="En chauffe${trend != null && trend > 0.05 ? `, +${num(trend)}°/h` : ""}" aria-label="En chauffe">${svg("up", 40)}</span>`
     : diff > 0.5 ? `<span class="trend down" title="Redescend" aria-label="Redescend">${svg("down", 40)}</span>` : "";
 
@@ -232,6 +233,10 @@ function viewHome() {
   if (offline) {
     banners += `<div class="banner err" role="alert"><div><b>${!st.connection.cloud ? "Le cloud Cozytouch ne répond plus." : "La box Cozytouch ne répond plus."}</b> La chaudière garde la dernière consigne reçue.</div>
       <div class="actions"><a href="#/diagnostic" class="pill" style="border-color:var(--red);color:var(--red-text)">Diagnostic</a><button class="pill danger" data-act="refresh">Réessayer</button></div></div>`;
+  }
+  if (heatOff && diff != null && diff < -0.5) {
+    banners += `<div class="banner err" role="alert"><div><b>Chauffage coupé</b> alors que la pièce est sous la consigne. L'appli le rallume d'elle-même au bout de 20 min.</div>
+      <div class="actions"><button class="pill danger" data-act="heating-on">Rallumer</button></div></div>`;
   }
   if (st.absence) {
     const a = st.absence;
@@ -247,7 +252,8 @@ function viewHome() {
       <div><div class="small muted">Thermostat</div>
         <div class="big-temp ${offline ? "stale" : ""}" style="color:${tempColor}">${num(st.room.temp)}<small>°</small>${arrow}</div>
         ${offline ? `<div class="small" style="color:var(--red-text);font-weight:600">il y a ${ago(st.ages.sensor)}</div>` : ""}</div>
-      ${summer ? `<span class="badge b-warn">${svg("sun", 16)}Chauffage coupé</span>` : ""}
+      ${summer ? `<span class="badge b-warn">${svg("sun", 16)}Chauffage coupé</span>`
+        : heatOff ? `<span class="badge b-warn">Chauffage coupé</span>` : ""}
     </div>
 ${summer ? `
     <div style="border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center">
@@ -596,7 +602,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`)}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.7.1</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.7.2</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
@@ -766,6 +772,8 @@ document.addEventListener("click", async (e) => {
       closeSheet();
       return act(() => api("/api/dhw/boost", { method: "POST", body: { on: !S.status.dhw.boost } }), "Demande envoyée");
     case "absence": return sheetAbsence();
+    case "heating-on":
+      return act(() => api("/api/heating/on", { method: "POST" }), "Demande envoyée");
     case "absence-stop":
       if (!confirm("Mettre fin à l'absence maintenant ?")) return;
       return act(() => api("/api/absence", { method: "DELETE" }), "Bon retour !");

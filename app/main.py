@@ -172,7 +172,7 @@ def status(request: Request) -> dict:
             "profile": b.state("zone", "io:PassAPCHeatingProfileState"),
             "derogation": b.state("zone", "core:DerogationOnOffState") == "on",
             "derogated_target": _round(b.state("zone", "core:DerogatedTargetTemperatureState")),
-            "heating_on": b.state("zone", "core:HeatingOnOffState") == "on",
+            "heating_on": (lambda v: None if v is None else v == "on")(b.state("zone", "core:HeatingOnOffState")),
         },
         "boiler": {
             "error_code": b.state("boiler", "core:ErrorCodeState"),
@@ -293,6 +293,11 @@ async def end_absence() -> dict:
 async def dhw_boost(body: dict = Body(...)) -> dict:
     on = "on" if body.get("on", True) else "off"
     return await S.boiler.send("dhw", [("setBoostOnOffState", [on])], f"Boost eau chaude {on}")
+
+
+@app.post("/api/heating/on")
+async def heating_on() -> dict:
+    return await S.boiler.send("zone", [("setHeatingOnOffState", ["on"])], "Chauffage rallumé (demandé dans l'appli)")
 
 
 @app.post("/api/refresh")
