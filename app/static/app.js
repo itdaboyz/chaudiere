@@ -193,7 +193,9 @@ function viewHome() {
   const trend = st.room.trend;
   const tempColor = diff == null || offline ? "var(--text)" : diff < -1.5 ? "#1D4ED8" : diff < -0.3 ? "#3B82F6" : diff > 0.5 ? "var(--text)" : "var(--accent)";
   let heatBadge;
-  if (diff == null || !st.zone.heating_on) heatBadge = `<span class="badge b-acc">${esc(profile)}</span>`;
+  // Le nom du créneau (Confort, Éco…) est déjà sous la consigne : le badge ne dit que l'état de chauffe.
+  if (!st.zone.heating_on) heatBadge = `<span class="badge b-acc">Chauffage coupé</span>`;
+  else if (diff == null) heatBadge = "";
   else if (diff < -0.2) heatBadge = `<span class="badge b-heat">${svg("flame", 16)}En chauffe${trend != null && trend > 0.05 ? ` · +${num(trend)}°/h` : ""}</span>`;
   else if (diff > 0.5) heatBadge = `<span class="badge b-cool">${trend != null && trend < -0.05 ? "↘ " : ""}Redescend vers ${deg(goal)}</span>`;
   else heatBadge = `<span class="badge b-acc">À température</span>`;
