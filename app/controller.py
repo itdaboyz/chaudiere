@@ -61,7 +61,13 @@ class Controller:
 
     @property
     def dhw_plan(self) -> dict:
-        return {**DEFAULT_DHW, **self.setting("dhw_plan", {})}
+        saved = self.setting("dhw_plan")
+        if saved:
+            return {**DEFAULT_DHW, **saved}
+        # Rien d'enregistré : on montre les valeurs actuelles de la chaudière, sans rien y écrire.
+        cur = {k: self.boiler.state("dhw", st) for k, st in (("comfort", "core:ComfortTargetDHWTemperatureState"),
+                                                              ("eco", "core:EcoTargetDHWTemperatureState"))}
+        return {**DEFAULT_DHW, **{k: int(float(v)) for k, v in cur.items() if v is not None}}
 
     def summer_active(self) -> bool:
         """Mode été effectif. En Auto, bascule avec deux seuils pour éviter le yoyo."""
@@ -283,8 +289,8 @@ class Controller:
     async def _dhw(self, now: datetime) -> None:
         """Eau chaude : températures confort/éco, et la nuit éco (confort réécrit) ou coupée."""
         b = self.boiler
-        if "dhw" not in b.devices:
-            return
+        if "dhw" not in b.devices or not self.setting("dhw_plan"):
+            return  # l'appli ne touche à l'eau chaude qu'une fois le réglage enregistré
         d = self.dhw_plan
         night = self.dhw_night(now)
         comfort = int(d["eco"]) if night and d["night"] == "eco" else int(d["comfort"])

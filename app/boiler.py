@@ -285,8 +285,7 @@ class Boiler:
         )
         cid = cur.lastrowid
         try:
-            self._count_request()
-            exec_id = await self.backend.execute(dev.url, commands, label=f"chaudiere: {reason}"[:60])
+            exec_id, commands = await self._execute_with_formats(dev, commands, reason)
         except Exception as exc:  # noqa: BLE001
             err = f"{type(exc).__name__}: {exc}"
             self.db.execute("UPDATE commands SET status='error', error=? WHERE id=?", (err, cid))
@@ -296,6 +295,49 @@ class Boiler:
         self.db.execute("UPDATE commands SET status='sent', exec_id=? WHERE id=?", (exec_id, cid))
         self.db.log("info", "command", f"Envoyé : {reason}", {"commande": cid, "commandes": commands})
         return {"id": cid, "status": "sent", "exec_id": exec_id}
+
+    # Formats de paramètres non documentés par Atlantic. Le cloud vérifie les types avant
+    # d'envoyer quoi que ce soit (erreur INCOMPATIBLE_VALUE immédiate) : on peut donc essayer
+    # les variantes plausibles sans effet sur la chaudière, puis retenir celle qui passe.
+    @staticmethod
+    def _variants(name: str, params: list) -> list[list]:
+        if name == "setTimeProgramById" and len(params) == 2:
+            pid, week = params
+            wk = week if isinstance(week, str) else json.dumps(week, separators=(",", ":"))
+            return [[wk, int(pid)], [str(pid), wk], [int(pid), wk], [str(pid), week], [week, int(pid)]]
+        if name in ("setAbsenceStartDateTime", "setAbsenceEndDateTime") and params and isinstance(params[0], dict):
+            return [params, [json.dumps(params[0], separators=(",", ":"))]]
+        return [params]
+
+    async def _execute_with_formats(self, dev, commands: list[tuple[str, list]], reason: str):
+        label = f"chaudiere: {reason}"[:60]
+        tricky = [i for i, (n, p) in enumerate(commands) if len(self._variants(n, p)) > 1]
+        if not tricky:
+            self._count_request()
+            return await self.backend.execute(dev.url, commands, label=label), commands
+        i = tricky[0]
+        name, params = commands[i]
+        variants = self._variants(name, params)
+        known = self.db.get_setting(f"format_{name}")
+        order = ([known] if isinstance(known, int) and known < len(variants) else []) + [k for k in range(len(variants)) if k != known]
+        last: Exception | None = None
+        for k in order:
+            trial = list(commands)
+            trial[i] = (name, variants[k])
+            try:
+                self._count_request()
+                exec_id = await self.backend.execute(dev.url, trial, label=label)
+            except Exception as exc:  # noqa: BLE001
+                if "INCOMPATIBLE_VALUE" not in str(exc) and "Invalid value" not in str(exc):
+                    raise
+                last = exc
+                continue
+            if k != known:
+                self.db.set_setting(f"format_{name}", k)
+                self.db.log("info", "command", f"Format accepté pour {name} : variante {k + 1}",
+                            {"parametres": variants[k]})
+            return exec_id, trial
+        raise last or RuntimeError("Aucun format accepté")
 
     def recent_command(self, role: str, name: str, within: float) -> bool:
         """Vrai si une commande `name` a été envoyée à `role` il y a moins de `within` secondes."""

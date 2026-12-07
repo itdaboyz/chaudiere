@@ -10,6 +10,8 @@ Principe (choisi avec Cyril) :
 
 from __future__ import annotations
 
+import json
+
 import copy
 import time
 from dataclasses import dataclass
@@ -206,6 +208,11 @@ def desired_targets(plan: Plan, when: datetime, cold_active: bool, cold: dict,
 
 def program_ranges(prog: Any) -> list[list[tuple[str, str]]] | None:
     """Normalise un programme chaudière pour comparaison (ignore les plages vides)."""
+    if isinstance(prog, str):  # certaines versions renvoient le programme en texte JSON
+        try:
+            prog = json.loads(prog)
+        except ValueError:
+            return None
     if not isinstance(prog, list) or len(prog) != 7:
         return None
     out = []

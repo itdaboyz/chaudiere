@@ -208,7 +208,10 @@ class FakeBackend:
             if name in mapping:
                 changed[mapping[name]] = params[0]
             elif name == "setTimeProgramById":
-                changed[f"core:TimeProgram{params[0]}State"] = params[1]
+                # Comme le vrai cloud : p1 doit être une chaîne (le programme en JSON), p2 l'id.
+                if not isinstance(params[0], str):
+                    raise RuntimeError(f"OverkizError: INCOMPATIBLE_VALUE setTimeProgramById() : Invalid value for command parameter p1 : expected string value but got {params[0]}")
+                changed[f"core:TimeProgram{params[1]}State"] = json.loads(params[0])
             elif name == "cancelAbsence":
                 changed["core:AbsenceEndDateTimeState"] = None
         dev.states.update(changed)

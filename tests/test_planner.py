@@ -113,3 +113,12 @@ def test_dhw_savings_reference_then_ok():
     assert res["kwh"] == 0.9
     assert SV.dhw_savings({"2026-12-09": 2.0}, since, "2026-12-13")["status"] == "reference"
     assert SV.dhw_savings(per_day, None, "2026-12-13")["status"] == "off"
+
+
+def test_program_ranges_accepts_json_string():
+    import json as _json
+
+    from app import planner as P
+    plan = P.Plan(P.DEFAULT_PRESETS, P.DEFAULT_WEEK)
+    prog = plan.boiler_program()
+    assert P.program_ranges(_json.dumps(prog)) == P.program_ranges(prog)
