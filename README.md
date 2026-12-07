@@ -54,7 +54,7 @@ docker compose pull chaudiere && docker compose up -d chaudiere
 ```sh
 python -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
 FAKE_BOILER=1 DATA_DIR=./data .venv/bin/uvicorn app.main:app --reload
-.venv/bin/pytest
+.venv/bin/python -m pytest
 ```
 
 `FAKE_BOILER=1` rejoue un inventaire réel (`app/fixtures/inventaire.json`) sans compte Cozytouch.
