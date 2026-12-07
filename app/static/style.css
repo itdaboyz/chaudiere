@@ -147,3 +147,7 @@ summary::-webkit-details-marker { display: none; }
 .pill.tool.cold svg { color: #1D4ED8; }
 .pill.tool.on.cold { background: #EFF6FF; border-color: #93C5FD; color: #1E3A8A; }
 .badge.b-cool svg { color: #2563EB; }
+.big-temp .trend { align-self: center; margin-left: 10px; display: inline-flex; }
+.big-temp .trend svg { stroke-width: 2.5; }
+.big-temp .trend.up { color: var(--accent); }
+.big-temp .trend.down { color: #3B82F6; }

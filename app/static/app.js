@@ -219,14 +219,10 @@ function viewHome() {
   const diff = room != null && goal != null ? room - goal : null;
   const trend = st.room.trend;
   const tempColor = diff == null || offline ? "var(--text)" : diff < -1.5 ? "#1D4ED8" : diff < -0.3 ? "#3B82F6" : diff > 0.5 ? "var(--text)" : "var(--accent)";
-  let heatBadge;
-  // Le nom du créneau (Confort, Éco…) est déjà sous la consigne : le badge ne dit que l'état de chauffe.
-  // HeatingOnOffState vaut aussi « off » quand la zone n'a pas besoin de chauffer : seul le mode été dit « coupé ».
-  if (diff == null) heatBadge = "";
-  // Résumé en flèche : ↗ vers la consigne quand ça chauffe, ↘ quand ça redescend.
-  else if (diff < -0.2) heatBadge = `<span class="badge b-heat" title="En chauffe${trend != null && trend > 0.05 ? `, +${num(trend)}°/h` : ""}" aria-label="En chauffe vers ${deg(goal)}">${svg("up", 16)}${deg(goal)}</span>`;
-  else if (diff > 0.5) heatBadge = `<span class="badge b-cool" title="Redescend" aria-label="Redescend vers ${deg(goal)}">${svg("down", 16)}${deg(goal)}</span>`;
-  else heatBadge = `<span class="badge b-acc">À température</span>`;
+  // Une grande flèche à côté de la température : ↗ ça chauffe, ↘ ça redescend. Rien quand c'est à température.
+  const arrow = summer || diff == null || offline ? ""
+    : diff < -0.2 ? `<span class="trend up" title="En chauffe${trend != null && trend > 0.05 ? `, +${num(trend)}°/h` : ""}" aria-label="En chauffe">${svg("up", 40)}</span>`
+    : diff > 0.5 ? `<span class="trend down" title="Redescend" aria-label="Redescend">${svg("down", 40)}</span>` : "";
 
   const profile = { comfort: "Confort", eco: "Éco", derogation: "Thermostat", absence: "Absence", frostprotection: "Hors-gel", manu: "Manuel", stop: "Arrêt" }[st.zone.profile] || st.zone.profile || "—";
   const nextLine = ab ? `reprise du planning ${dayName(ab.end_ts * 1000)} à ${hm(ab.end_ts * 1000)}`
@@ -249,9 +245,9 @@ function viewHome() {
   <div class="card big">
     <div class="row" style="align-items:flex-end">
       <div><div class="small muted">Thermostat</div>
-        <div class="big-temp ${offline ? "stale" : ""}" style="color:${tempColor}">${num(st.room.temp)}<small>°</small></div>
+        <div class="big-temp ${offline ? "stale" : ""}" style="color:${tempColor}">${num(st.room.temp)}<small>°</small>${arrow}</div>
         ${offline ? `<div class="small" style="color:var(--red-text);font-weight:600">il y a ${ago(st.ages.sensor)}</div>` : ""}</div>
-      ${summer ? `<span class="badge b-warn">${svg("sun", 16)}Chauffage coupé</span>` : heatBadge}
+      ${summer ? `<span class="badge b-warn">${svg("sun", 16)}Chauffage coupé</span>` : ""}
     </div>
 ${summer ? `
     <div style="border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center">
@@ -600,7 +596,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`)}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.6.1</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.7</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
