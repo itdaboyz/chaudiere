@@ -276,14 +276,23 @@ class Controller:
             await b.send("zone", cmds, f"Créneau « {slot} » : " + ", ".join(why))
 
     async def _season(self) -> bool:
-        """Applique le mode été (chauffage coupé). Renvoie True si le planning ne doit pas tourner."""
+        """Applique le mode été (chauffage coupé). Renvoie True si le planning ne doit pas tourner.
+
+        HeatingOnOffState passe aussi à « off » quand la zone n'a simplement pas besoin de chauffer
+        (constaté sur la Naema) : on ne l'impose donc pas en continu, on n'envoie la commande
+        qu'au moment où la saison change.
+        """
         b = self.boiler
         summer = self.summer_active()
-        want = "off" if summer else "on"
-        cur = b.state("zone", "core:HeatingOnOffState")
-        if cur is not None and cur != want and not b.recent_command("zone", "setHeatingOnOffState", 600):
-            await b.send("zone", [("setHeatingOnOffState", [want])],
-                         "Mode été : chauffage coupé, eau chaude conservée" if summer else "Chauffage rallumé")
+        want = "summer" if summer else "winter"
+        applied = self.setting("season_applied")
+        if applied is None and not summer:
+            self.db.set_setting("season_applied", "winter")  # premier démarrage : on ne touche à rien
+        elif applied != want and not b.recent_command("zone", "setHeatingOnOffState", 600):
+            res = await b.send("zone", [("setHeatingOnOffState", ["off" if summer else "on"])],
+                               "Mode été : chauffage coupé, eau chaude conservée" if summer else "Chauffage rallumé (fin du mode été)")
+            if res.get("status") in ("sent", "simulated"):
+                self.db.set_setting("season_applied", want)
         return summer
 
     async def _dhw(self, now: datetime) -> None:

@@ -221,8 +221,8 @@ function viewHome() {
   const tempColor = diff == null || offline ? "var(--text)" : diff < -1.5 ? "#1D4ED8" : diff < -0.3 ? "#3B82F6" : diff > 0.5 ? "var(--text)" : "var(--accent)";
   let heatBadge;
   // Le nom du créneau (Confort, Éco…) est déjà sous la consigne : le badge ne dit que l'état de chauffe.
-  if (!st.zone.heating_on) heatBadge = `<span class="badge b-acc">Chauffage coupé</span>`;
-  else if (diff == null) heatBadge = "";
+  // HeatingOnOffState vaut aussi « off » quand la zone n'a pas besoin de chauffer : seul le mode été dit « coupé ».
+  if (diff == null) heatBadge = "";
   // Résumé en flèche : ↗ vers la consigne quand ça chauffe, ↘ quand ça redescend.
   else if (diff < -0.2) heatBadge = `<span class="badge b-heat" title="En chauffe${trend != null && trend > 0.05 ? `, +${num(trend)}°/h` : ""}" aria-label="En chauffe vers ${deg(goal)}">${svg("up", 16)}${deg(goal)}</span>`;
   else if (diff > 0.5) heatBadge = `<span class="badge b-cool" title="Redescend" aria-label="Redescend vers ${deg(goal)}">${svg("down", 16)}${deg(goal)}</span>`;
@@ -502,7 +502,7 @@ function viewDiag() {
   ${deviceCard("Chaudière", "boiler", [
     ["Code erreur", st.boiler.error_code == 0 ? "0 (aucun)" : `<span style="color:var(--red)">${esc(st.boiler.error_code)}</span>`],
     ["Fonctionnement", { heating: "chauffage", stop: "arrêt", dhw: "eau chaude seule" }[st.boiler.operating_mode] || esc(st.boiler.operating_mode)],
-    ["Chauffage", z.heating_on ? "en marche" : st.season?.summer ? "coupé (mode été)" : "coupé"],
+    ["Demande de chauffe", z.heating_on ? "oui" : st.season?.summer ? "non (mode été)" : "non"],
     ["Signal radio", `${esc(st.boiler.rssi_level)} (${num(st.boiler.rssi, 0)})`],
   ])}
   ${deviceCard("Eau chaude", "dhw", [
@@ -600,7 +600,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`)}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.6</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.6.1</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
