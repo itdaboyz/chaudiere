@@ -451,7 +451,7 @@ class Controller:
             async with httpx.AsyncClient(timeout=15) as http:
                 r = await http.get(
                     "https://api.open-meteo.com/v1/forecast",
-                    params={"latitude": c["lat"], "longitude": c["lon"], "current": "temperature_2m",
+                    params={"latitude": c["lat"], "longitude": c["lon"], "current": "temperature_2m,weather_code,is_day",
                             "hourly": "temperature_2m", "daily": "temperature_2m_mean",
                             "past_days": 2, "forecast_days": 4, "timezone": "auto", "timeformat": "unixtime"},
                 )
@@ -465,6 +465,7 @@ class Controller:
             means = [m for t, m in zip(j["daily"]["time"], j["daily"]["temperature_2m_mean"])
                      if t > now and m is not None][:3]
             self.outside = {"temp": j["current"]["temperature_2m"], "ts": now, "error": None,
+                            "code": j["current"].get("weather_code"), "is_day": j["current"].get("is_day", 1),
                             "mean3": round(sum(means) / len(means), 1) if means else None}
         except Exception as exc:  # noqa: BLE001
             self.outside["error"] = str(exc)

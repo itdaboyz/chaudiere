@@ -28,6 +28,13 @@ const I = {
   pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   palm: '<path d="M3 21h18M12 21V9M12 9c-4 0-7 2-8 5 3-1 5-1 8 0 3-1 5-1 8 0-1-3-4-5-8-5z"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
+  cloudsun: '<path d="M12 2v2M4.9 4.9l1.4 1.4M20 12h2M19.1 4.9l-1.4 1.4M15.9 13.1a4 4 0 0 0-5.8-5.6"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6z"/>',
+  cloudy: '<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/>',
+  fog: '<path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2M16 17H7M17 21H9"/>',
+  rain: '<path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2M16 14v6M8 14v6M12 16v6"/>',
+  snowc: '<path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2M8 15h.01M8 19h.01M12 17h.01M12 21h.01M16 15h.01M16 19h.01"/>',
+  storm: '<path d="M6 16.3A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 .5 9M13 11l-4 6h6l-4 6"/>',
   flame: '<path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8z"/>',
   spin: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -149,6 +156,24 @@ function render() {
 }
 
 // --------------------------------------------------------------- éléments
+// Code météo WMO (Open-Meteo) → icône et libellé.
+function weatherIcon(code, day) {
+  if (code == null) return ["cloudsun", "Météo"];
+  if (code === 0) return [day ? "sun" : "moon", "Ciel dégagé"];
+  if (code <= 2) return [day ? "cloudsun" : "moon", "Peu nuageux"];
+  if (code === 3) return ["cloudy", "Couvert"];
+  if (code <= 48) return ["fog", "Brouillard"];
+  if (code <= 67 || (code >= 80 && code <= 82)) return ["rain", "Pluie"];
+  if (code <= 77 || code === 85 || code === 86) return ["snowc", "Neige"];
+  return ["storm", "Orage"];
+}
+function weatherChip(st) {
+  const o = st.outside;
+  if (!o || o.temp == null || !o.fresh) return "";
+  const [ic, label] = weatherIcon(o.code, o.is_day);
+  return `<span class="wx" title="${label}, dehors" aria-label="Dehors : ${label}, ${deg(o.temp)}">${svg(ic, 18)}${deg(o.temp)}</span>`;
+}
+
 function healthBadge(st) {
   if (st.health === "offline") {
     const what = !st.connection.cloud ? "Cloud injoignable" : "Box hors ligne";
@@ -199,7 +224,7 @@ function viewHome() {
   else if (diff < -0.2) heatBadge = `<span class="badge b-heat">${svg("flame", 16)}En chauffe${trend != null && trend > 0.05 ? ` · +${num(trend)}°/h` : ""}</span>`;
   else if (diff > 0.5) heatBadge = `<span class="badge b-cool">${trend != null && trend < -0.05 ? "↘ " : ""}Redescend vers ${deg(goal)}</span>`;
   else heatBadge = `<span class="badge b-acc">À température</span>`;
-  const outside = st.outside?.temp != null && st.outside.fresh ? ` · dehors ${deg(st.outside.temp)}` : "";
+
   const profile = { comfort: "Confort", eco: "Éco", derogation: "Thermostat", absence: "Absence", frostprotection: "Hors-gel", manu: "Manuel", stop: "Arrêt" }[st.zone.profile] || st.zone.profile || "—";
   const nextLine = ab ? `${dayName(ab.end_ts * 1000)} ${hm(ab.end_ts * 1000)} → reprise du planning`
     : p.next ? `${hm(p.next.at)} → ${esc(p.next.preset.name)} ${deg(p.next.temp)}` : "—";
@@ -216,11 +241,11 @@ function viewHome() {
       <div class="actions"><button class="pill" style="border-color:var(--accent);color:var(--accent-text)" data-act="absence">Modifier</button><button class="pill primary" data-act="absence-stop">Je suis rentré</button></div></div>`;
   }
   return `
-  <div class="head"><h1>Maison</h1>${healthBadge(st)}</div>
+  <div class="head"><h1>Maison</h1>${weatherChip(st)}${healthBadge(st)}</div>
   ${banners}
   <div class="card big">
     <div class="row" style="align-items:flex-end">
-      <div><div class="small muted">Thermostat${outside}</div>
+      <div><div class="small muted">Thermostat</div>
         <div class="big-temp ${offline ? "stale" : ""}" style="color:${tempColor}">${num(st.room.temp)}<small>°</small></div>
         ${offline ? `<div class="small" style="color:var(--red-text);font-weight:600">il y a ${ago(st.ages.sensor)}</div>` : ""}</div>
       ${summer ? `<span class="badge b-warn">${svg("sun", 16)}Chauffage coupé</span>` : heatBadge}
@@ -300,12 +325,34 @@ function viewPlanning() {
   const levels = (P.levels || {})[String(day)] || [];
   const coldTxt = P.cold.enabled ? (P.cold_active ? `En cours · ${num(P.outside.temp)} °C dehors` : `Activé · ${P.outside.temp != null ? num(P.outside.temp) + " °C dehors" : "météo en attente"}`) : "Désactivé";
   const ab = S.status.absence;
+  const endOf = (i) => (i + 1 < slots.length ? slots[i + 1].start : "24:00");
   const segs = slots.map((s, i) => {
     const end = i + 1 < slots.length ? mins(slots[i + 1].start) : 1440;
     return `<div style="flex:${end - mins(s.start)};background:${presetById(s.preset).color || "#A8A29E"}"></div>`;
   }).join("");
   return `
-  <div class="head"><h1>Planning</h1><button class="pill sm" data-act="copy-day">Copier vers…</button></div>
+  <div class="head"><h1>Planning</h1></div>
+  <div class="days" role="tablist" aria-label="Jour">
+    ${DAYS.map((d, i) => `<button role="tab" aria-selected="${i === day}" aria-label="${d}${i === today ? ", aujourd'hui" : ""}" data-act="day" data-i="${i}">${d[0]}${i === today ? '<span class="today-dot"></span>' : ""}</button>`).join("")}
+  </div>
+  <div class="card" style="gap:10px">
+    <div class="row"><b style="font-size:16px">${DAYS[day]}${day === today ? ` <span class="small muted" style="font-weight:400">· aujourd'hui, ${hm(now)}</span>` : ""}</b><button class="pill sm" data-act="copy-day">Copier vers…</button></div>
+    <div class="bar"><div class="track">${segs}</div>${day === today ? `<div class="now" style="left:${(nowMin / 1440) * 100}%"></div>` : ""}</div>
+    <div class="ticks"><span>0 h</span><span>6</span><span>12</span><span>18</span><span>24 h</span></div>
+    ${P.error ? `<div class="banner err">${esc(P.error)}</div>` : ""}
+    <div class="slots">
+    ${slots.map((s, i) => {
+      const pr = presetById(s.preset);
+      return `<button class="slot ${i === currentIdx ? "current" : ""}" data-act="slot" data-i="${i}" ${i === currentIdx ? 'aria-current="time"' : ""}>
+        <span class="time"><b>${s.start}</b><span class="small muted">→ ${endOf(i)}</span></span><span class="sw" style="background:${pr.color}"></span>
+        <span style="flex:1;font-size:15px">${esc(pr.name)}${i === currentIdx ? '<span class="tag">EN COURS</span>' : ""} <span class="small muted">${levels[i] === "comfort" ? "confort" : "éco"}</span></span>
+        <b>${deg(pr.temp)}</b><span aria-hidden="true" class="muted">›</span></button>`;
+    }).join("")}
+      <button class="slot add" data-act="slot" data-i="-1"><span style="color:var(--accent);font-weight:600">+ Ajouter un créneau</span></button>
+    </div>
+    ${P.comfort_ranges ? `<div class="small muted">Plages confort envoyées à la chaudière : ${P.comfort_ranges[day].map((r) => `${r[0]}–${r[1]}`).join(", ") || "aucune"}</div>` : ""}
+  </div>
+  <h2 class="sec">Pour toute la semaine</h2>
   <div class="grid2">
     <button class="card" style="border:none;text-align:left;gap:2px" data-act="absence">
       <span class="row" style="justify-content:flex-start;gap:8px;font-weight:600;font-size:14px"><span style="color:var(--accent)">${svg(tripIcon())}</span>Absence</span>
@@ -314,26 +361,6 @@ function viewPlanning() {
       <span class="row" style="justify-content:flex-start;gap:8px;font-weight:600;font-size:14px"><span style="color:#1D4ED8">${svg("snow")}</span>Adapter au froid</span>
       <span class="small" style="color:${P.cold_active ? "#1D4ED8;font-weight:600" : "var(--muted)"}">${coldTxt}</span></button>
   </div>
-  <div class="days" role="tablist" aria-label="Jour">
-    ${DAYS.map((d, i) => `<button role="tab" aria-selected="${i === day}" aria-label="${d}${i === today ? ", aujourd'hui" : ""}" data-act="day" data-i="${i}">${d[0]}${i === today ? '<span class="today-dot"></span>' : ""}</button>`).join("")}
-  </div>
-  <div class="card">
-    <div class="row small muted"><span>${DAYS[day]}${day === today ? " · <b style='color:var(--text)'>aujourd'hui</b>" : ""}</span>${day === today ? `<span>maintenant <b style="color:var(--text)">${hm(now)}</b></span>` : ""}</div>
-    <div class="bar"><div class="track">${segs}</div>${day === today ? `<div class="now" style="left:${(nowMin / 1440) * 100}%"></div>` : ""}</div>
-    <div class="ticks"><span>0 h</span><span>6</span><span>12</span><span>18</span><span>24 h</span></div>
-    ${P.comfort_ranges ? `<div class="small muted">Plages confort envoyées à la chaudière : ${P.comfort_ranges[day].map((r) => `${r[0]}–${r[1]}`).join(", ") || "aucune"}</div>` : ""}
-  </div>
-  ${P.error ? `<div class="banner err">${esc(P.error)}</div>` : ""}
-  <div class="list" style="padding:4px 16px">
-    ${slots.map((s, i) => {
-      const pr = presetById(s.preset);
-      return `<button class="slot ${i === currentIdx ? "current" : ""}" data-act="slot" data-i="${i}" ${i === currentIdx ? 'aria-current="time"' : ""}>
-        <b class="time">${s.start}</b><span class="sw" style="background:${pr.color}"></span>
-        <span style="flex:1;font-size:15px">${esc(pr.name)}${i === currentIdx ? '<span class="tag">EN COURS</span>' : ""} <span class="small muted">${levels[i] === "comfort" ? "confort" : "éco"}</span></span>
-        <b>${deg(pr.temp)}</b><span aria-hidden="true" class="muted">›</span></button>`;
-    }).join("")}
-  </div>
-  <button class="pill" style="border-style:dashed" data-act="slot" data-i="-1">+ Ajouter un créneau</button>
   <h2 class="sec">Mes consignes</h2>
   <div class="chips">
     ${P.presets.map((p) => `<button class="chip" data-act="preset" data-id="${esc(p.id)}"><span class="sw" style="background:${p.color}"></span>${esc(p.name)} ${deg(p.temp)}</button>`).join("")}
@@ -576,7 +603,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`)}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.3</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.4</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
@@ -637,12 +664,20 @@ function sheetCold() {
     `<div class="actions"><button class="pill" data-act="close">Annuler</button><button class="pill primary" data-act="cold-save">Enregistrer</button></div>`);
 }
 
+// Un créneau dure jusqu'au début du suivant : on l'affiche pour que ce soit clair.
+function slotEndText(day, i, start) {
+  const slots = (S.planning.week[String(day)] || []).filter((_, k) => k !== i);
+  const next = slots.map((x) => x.start).filter((t) => t > start).sort()[0];
+  return next ? `<b style="color:var(--text)">${next}</b>, début du créneau suivant` : `<b style="color:var(--text)">minuit</b>, fin de la journée`;
+}
+
 function sheetSlot(i) {
   const P = S.planning;
   const day = S.day ?? todayIdx();
   const s = i >= 0 ? P.week[String(day)][i] : { start: "12:00", preset: P.presets[0].id };
   openSheet(i >= 0 ? `Créneau de ${s.start}` : "Nouveau créneau", `
     <div class="row"><span style="font-size:14px">Début</span><input class="field" type="time" id="slot-time" value="${s.start}" ${s.start === "00:00" && i === 0 ? "disabled" : ""} aria-label="Heure de début"></div>
+    <div class="row"><span style="font-size:14px">Fin</span><span class="small muted" id="slot-end" style="text-align:right">${slotEndText(day, i, s.start)}</span></div>
     <div class="chips" role="radiogroup" aria-label="Consigne">${P.presets.map((p) => `<button class="chip" role="radio" aria-checked="${p.id === s.preset}" style="${p.id === s.preset ? "border:2px solid var(--accent);background:var(--accent-bg);font-weight:600" : ""}" data-act="slot-preset" data-id="${esc(p.id)}"><span class="sw" style="background:${p.color}"></span>${esc(p.name)} ${deg(p.temp)}</button>`).join("")}</div>
     <input type="hidden" id="slot-preset" value="${esc(s.preset)}">`,
     `<div class="actions">${i > 0 ? `<button class="pill" style="color:var(--red)" data-act="slot-del" data-i="${i}">Supprimer</button>` : `<button class="pill" data-act="close">Annuler</button>`}<button class="pill primary" data-act="slot-save" data-i="${i}">Enregistrer</button></div>`);
@@ -869,6 +904,10 @@ document.addEventListener("change", async (e) => {
     return saveSetting({ [el.dataset.num]: v });
   }
   if (el.id === "ab-time" || el.id === "ab-days") updateAbsenceSummary();
+  if (el.id === "slot-time") {
+    const i = +document.querySelector('[data-act="slot-save"]').dataset.i;
+    document.getElementById("slot-end").innerHTML = slotEndText(S.day ?? todayIdx(), i, el.value);
+  }
 });
 document.addEventListener("input", (e) => {
   if (e.target.closest(".numwrap") && e.target.id) e.target.style.width = `${Math.max(1, e.target.value.length) + 0.1}ch`;

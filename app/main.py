@@ -162,8 +162,8 @@ def status(request: Request) -> dict:
         },
         "ages": ages,
         "room": {"temp": _round(b.state("sensor", "core:TemperatureState")), "trend": ctl.room_trend()},
-        "outside": {"temp": _round(ctl.outside.get("temp")),
-                    "fresh": P.is_fresh(ctl.outside.get("ts"), 3 * 3600)},
+        "outside": {"temp": _round(ctl.outside.get("temp")), "code": ctl.outside.get("code"),
+                    "is_day": ctl.outside.get("is_day", 1), "fresh": P.is_fresh(ctl.outside.get("ts"), 3 * 3600)},
         "zone": {
             "effective_target": _round(b.state("zone", "core:TargetTemperatureState")),
             "comfort": _round(b.state("zone", "core:ComfortHeatingTargetTemperatureState")),
