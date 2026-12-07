@@ -226,8 +226,8 @@ function viewHome() {
   else heatBadge = `<span class="badge b-acc">À température</span>`;
 
   const profile = { comfort: "Confort", eco: "Éco", derogation: "Thermostat", absence: "Absence", frostprotection: "Hors-gel", manu: "Manuel", stop: "Arrêt" }[st.zone.profile] || st.zone.profile || "—";
-  const nextLine = ab ? `${dayName(ab.end_ts * 1000)} ${hm(ab.end_ts * 1000)} → reprise du planning`
-    : p.next ? `${hm(p.next.at)} → ${esc(p.next.preset.name)} ${deg(p.next.temp)}` : "—";
+  const nextLine = ab ? `reprise du planning ${dayName(ab.end_ts * 1000)} à ${hm(ab.end_ts * 1000)}`
+    : p.next ? `${esc(p.next.preset.name)} ${deg(p.next.temp)} à ${hm(p.next.at)}` : "—";
 
   let banners = dryRunBanner(st);
   if (offline) {
@@ -265,7 +265,7 @@ ${summer ? `
         <div class="small muted">${note}</div><div>${status}</div></div>
       <button class="round" aria-label="Monter la consigne" data-act="sp" data-d="0.5" ${ab ? "disabled" : ""}>+</button>
     </div>
-    <div class="row" style="font-size:14px"><span class="muted">Ensuite</span><span>${nextLine}</span></div>
+    <div class="small muted" style="text-align:center">Ensuite : <span style="color:var(--text)">${nextLine}</span></div>
     ${ov || p.manual ? `<button class="pill violet sm" style="align-self:center" data-act="back">Revenir au planning</button>` : ""}
 `}
   </div>
@@ -281,7 +281,7 @@ ${summer ? `
       <span class="small muted">≈ ${num(st.today.eur, 2)} € · gaz</span>
     </a>
   </div>
-  ${st.absence ? "" : `<button class="pill block" style="min-height:48px" data-act="absence"><span style="color:var(--accent)">${svg(tripIcon())}</span>Je pars</button>`}`;
+  ${st.absence ? "" : `<div style="display:flex;justify-content:flex-end"><button class="pill primary" style="min-height:48px;padding:0 22px" data-act="absence">${svg(tripIcon())}Je pars</button></div>`}`;
 }
 
 function dhwLine(st) {
@@ -331,7 +331,10 @@ function viewPlanning() {
     return `<div style="flex:${end - mins(s.start)};background:${presetById(s.preset).color || "#A8A29E"}"></div>`;
   }).join("");
   return `
-  <div class="head"><h1>Planning</h1></div>
+  <div class="head"><h1>Planning</h1><div class="row" style="gap:6px">
+    <button class="pill sm tool ${ab ? "on" : ""}" data-act="absence" aria-label="Absence${ab ? ", en cours" : ""}">${svg(tripIcon(), 16)}${ab ? `Jusqu'au ${dayName(ab.return_ts * 1000, { day: "numeric", month: "short" })}` : "Absence"}</button>
+    <button class="pill sm tool ${P.cold.enabled ? "on cold" : ""}" data-act="cold" aria-label="Adapter au froid : ${coldTxt}">${svg("snow", 16)}Froid${P.cold_active ? " · actif" : ""}</button>
+  </div></div>
   <div class="days" role="tablist" aria-label="Jour">
     ${DAYS.map((d, i) => `<button role="tab" aria-selected="${i === day}" aria-label="${d}${i === today ? ", aujourd'hui" : ""}" data-act="day" data-i="${i}">${d[0]}${i === today ? '<span class="today-dot"></span>' : ""}</button>`).join("")}
   </div>
@@ -344,22 +347,13 @@ function viewPlanning() {
     ${slots.map((s, i) => {
       const pr = presetById(s.preset);
       return `<button class="slot ${i === currentIdx ? "current" : ""}" data-act="slot" data-i="${i}" ${i === currentIdx ? 'aria-current="time"' : ""}>
-        <span class="time"><b>${s.start}</b><span class="small muted">→ ${endOf(i)}</span></span><span class="sw" style="background:${pr.color}"></span>
+        <b class="time">${s.start}</b><span class="sw" style="background:${pr.color}"></span>
         <span style="flex:1;font-size:15px">${esc(pr.name)}${i === currentIdx ? '<span class="tag">EN COURS</span>' : ""} <span class="small muted">${levels[i] === "comfort" ? "confort" : "éco"}</span></span>
         <b>${deg(pr.temp)}</b><span aria-hidden="true" class="muted">›</span></button>`;
     }).join("")}
       <button class="slot add" data-act="slot" data-i="-1"><span style="color:var(--accent);font-weight:600">+ Ajouter un créneau</span></button>
     </div>
     ${P.comfort_ranges ? `<div class="small muted">Plages confort envoyées à la chaudière : ${P.comfort_ranges[day].map((r) => `${r[0]}–${r[1]}`).join(", ") || "aucune"}</div>` : ""}
-  </div>
-  <h2 class="sec">Pour toute la semaine</h2>
-  <div class="grid2">
-    <button class="card" style="border:none;text-align:left;gap:2px" data-act="absence">
-      <span class="row" style="justify-content:flex-start;gap:8px;font-weight:600;font-size:14px"><span style="color:var(--accent)">${svg(tripIcon())}</span>Absence</span>
-      <span class="small muted">${ab ? `Jusqu'au ${dayName(ab.return_ts * 1000)}` : "Je pars…"}</span></button>
-    <button class="card" style="border:none;text-align:left;gap:2px" data-act="cold">
-      <span class="row" style="justify-content:flex-start;gap:8px;font-weight:600;font-size:14px"><span style="color:#1D4ED8">${svg("snow")}</span>Adapter au froid</span>
-      <span class="small" style="color:${P.cold_active ? "#1D4ED8;font-weight:600" : "var(--muted)"}">${coldTxt}</span></button>
   </div>
   <h2 class="sec">Mes consignes</h2>
   <div class="chips">
@@ -603,7 +597,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`)}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.4</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.5</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres

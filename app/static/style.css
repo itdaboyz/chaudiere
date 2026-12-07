@@ -78,8 +78,7 @@ h2.sec { margin: 6px 4px 0; font-size: 13px; font-weight: 600; color: var(--mute
 .slot.current { background: var(--accent-bg); }
 .slot.add { justify-content: center; min-height: 52px; }
 .slots { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
-.slot .time { width: 56px; display: flex; flex-direction: column; line-height: 1.2; }
-.slot .time b { font-size: 15px; }
+.slot .time { width: 52px; font-size: 15px; }
 .wx { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; margin-right: 8px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .wx svg { color: var(--text); }
 
@@ -141,3 +140,9 @@ summary::-webkit-details-marker { display: none; }
 .badge.b-heat svg { color: #0F766E; }
 .badge.b-cool { background: #EFF6FF; color: #1E3A8A; }
 .big-temp { transition: color .4s; }
+/* Actions globales du planning (absence, froid) : petites pilules d'outil dans l'en-tête. */
+.pill.tool { background: var(--soft); border-color: transparent; gap: 6px; color: var(--text); }
+.pill.tool svg { color: var(--accent); }
+.pill.tool.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.pill.tool.cold svg { color: #1D4ED8; }
+.pill.tool.on.cold { background: #EFF6FF; border-color: #93C5FD; color: #1E3A8A; }
