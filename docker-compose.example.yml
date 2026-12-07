@@ -1,8 +1,8 @@
 # Bloc à ajouter dans la section services: de votre docker-compose.
-# Le dépôt est cloné dans ./chaudiere à côté du docker-compose.yml.
+# Image construite par GitHub Actions à chaque push sur main.
   chaudiere:
     container_name: chaudiere
-    build: ./chaudiere
+    image: ghcr.io/itdaboyz/chaudiere:latest
     restart: unless-stopped
     networks:
       - t2_proxy

@@ -12,10 +12,13 @@ Un seul conteneur : FastAPI + pyoverkiz + SQLite, interface PWA sans étape de b
 
 ## Installation
 
-1. Cloner le dépôt à côté du `docker-compose.yml` :
+L'image est construite par GitHub Actions à chaque push sur main et publiée sur `ghcr.io/itdaboyz/chaudiere` (amd64 et arm64).
+
+1. Le dépôt est privé, donc l'image aussi : se connecter une fois au registre avec un jeton GitHub (classic) ayant le droit `read:packages` :
    ```sh
-   git clone https://github.com/itdaboyz/chaudiere.git
+   echo <jeton> | docker login ghcr.io -u itdaboyz --password-stdin
    ```
+   (Ou rendre le paquet public dans GitHub > Packages > chaudiere > Package settings : l'image ne contient aucun secret.)
 2. Ajouter le bloc de `docker-compose.example.yml` dans la section `services:`.
 3. Ajouter au `.env` du compose :
    ```sh
@@ -25,7 +28,7 @@ Un seul conteneur : FastAPI + pyoverkiz + SQLite, interface PWA sans étape de b
    ```
 4. Lancer :
    ```sh
-   docker compose up -d --build chaudiere
+   docker compose pull chaudiere && docker compose up -d chaudiere
    docker logs -f chaudiere
    ```
 5. Ouvrir `https://chaudiere.<domaine>` (derrière Authelia), puis « Ajouter à l'écran d'accueil » pour l'installer comme une appli.
@@ -43,7 +46,7 @@ L'interrupteur l'emporte sur `DRY_RUN` et se recoupe à tout moment.
 ## Mise à jour
 
 ```sh
-cd chaudiere && git pull && cd .. && docker compose up -d --build chaudiere
+docker compose pull chaudiere && docker compose up -d chaudiere
 ```
 
 ## Développement
