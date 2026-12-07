@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from . import planner as P
+from . import savings as SV
 from .boiler import Boiler
 from .db import DB
 from .notify import Notifier
@@ -19,13 +20,19 @@ log = logging.getLogger(__name__)
 
 COUNTERS = {"counter_total": "total", "counter_heating": "heating", "counter_dhw": "dhw"}
 
+DEFAULT_SEASON = {"mode": "winter", "summer_above": 18.0, "winter_below": 15.0}
+# Eau chaude : températures confort/éco et comportement la nuit (comfort | eco | off).
+DEFAULT_DHW = {"comfort": 55, "eco": 45, "night": "comfort", "from": "23:00", "to": "06:00"}
+# Ancien programme Cozytouch (relu sur la chaudière le 7/12), référence pour les économies.
+BASELINE = {"presets": P.DEFAULT_PRESETS, "week": P.DEFAULT_WEEK}
+
 
 class Controller:
     def __init__(self, boiler: Boiler, db: DB, notifier: Notifier):
         self.boiler = boiler
         self.db = db
         self.notifier = notifier
-        self.outside: dict[str, Any] = {"temp": None, "ts": None, "error": None}
+        self.outside: dict[str, Any] = {"temp": None, "ts": None, "error": None, "mean3": None}
         self._tasks: list[asyncio.Task] = []
         self._kick = asyncio.Event()
         self._mode_warned = False
@@ -46,6 +53,38 @@ class Controller:
     @property
     def cold(self) -> dict:
         return {**P.DEFAULT_COLD, **self.setting("cold", {})}
+
+    @property
+    def season(self) -> dict:
+        return {**DEFAULT_SEASON, **self.setting("season", {})}
+
+    @property
+    def dhw_plan(self) -> dict:
+        return {**DEFAULT_DHW, **self.setting("dhw_plan", {})}
+
+    def summer_active(self) -> bool:
+        """Mode été effectif. En Auto, bascule avec deux seuils pour éviter le yoyo."""
+        s = self.season
+        if s["mode"] != "auto":
+            return s["mode"] == "summer"
+        state = self.setting("season_state", "winter")
+        mean = self.outside.get("mean3")
+        if mean is not None and P.is_fresh(self.outside.get("ts"), 6 * 3600):
+            if state == "winter" and mean > s["summer_above"]:
+                state = "summer"
+            elif state == "summer" and mean < s["winter_below"]:
+                state = "winter"
+            if state != self.setting("season_state", "winter"):
+                self.db.set_setting("season_state", state)
+                self.db.log("info", "planning", ("Passage en mode été" if state == "summer" else "Retour du chauffage (hiver)")
+                            + f" : {mean:.1f} °C de moyenne prévue sur 3 jours")
+        return state == "summer"
+
+    def dhw_night(self, when: datetime) -> bool:
+        d = self.dhw_plan
+        t = when.hour * 60 + when.minute
+        a, b = P.hm(d["from"]), P.hm(d["to"])
+        return (a <= t < b) if a < b else (t >= a or t < b)
 
     def plan(self) -> P.Plan:
         return P.Plan(self.presets, self.week)
@@ -160,6 +199,10 @@ class Controller:
         if absence and absence["start_ts"] <= time.time():
             return
 
+        await self._dhw(now)
+        if await self._season():
+            return
+
         mode = b.state("zone", "io:PassAPCHeatingModeState")
         if mode not in ("internalScheduling", None):
             if not self._mode_warned:
@@ -204,6 +247,94 @@ class Controller:
             if force:
                 why.insert(0, "renvoi manuel")
             await b.send("zone", cmds, f"Créneau « {slot} » : " + ", ".join(why))
+
+    async def _season(self) -> bool:
+        """Applique le mode été (chauffage coupé). Renvoie True si le planning ne doit pas tourner."""
+        b = self.boiler
+        summer = self.summer_active()
+        want = "off" if summer else "on"
+        cur = b.state("zone", "core:HeatingOnOffState")
+        if cur is not None and cur != want and not b.recent_command("zone", "setHeatingOnOffState", 600):
+            await b.send("zone", [("setHeatingOnOffState", [want])],
+                         "Mode été : chauffage coupé, eau chaude conservée" if summer else "Chauffage rallumé")
+        return summer
+
+    async def _dhw(self, now: datetime) -> None:
+        """Eau chaude : températures confort/éco, et la nuit éco (confort réécrit) ou coupée."""
+        b = self.boiler
+        if "dhw" not in b.devices:
+            return
+        d = self.dhw_plan
+        night = self.dhw_night(now)
+        comfort = int(d["eco"]) if night and d["night"] == "eco" else int(d["comfort"])
+        cmds, why = [], []
+        for state, cmd, target, label in (
+            ("core:ComfortTargetDHWTemperatureState", "setComfortTargetDHWTemperature", comfort, "confort"),
+            ("core:EcoTargetDHWTemperatureState", "setEcoTargetDHWTemperature", int(d["eco"]), "éco"),
+        ):
+            actual = b.state("dhw", state)
+            if actual is not None and abs(float(actual) - target) >= 0.5 and not b.recent_command("dhw", cmd, 180):
+                cmds.append((cmd, [target]))
+                why.append(f"{label} {actual}→{target} °C")
+        if cmds:
+            what = "nuit" if night and d["night"] == "eco" else "jour"
+            await b.send("dhw", cmds, f"Eau chaude ({what}) : " + ", ".join(why))
+        # Coupure la nuit : on ne rallume que ce qu'on a coupé soi-même.
+        off_by_us = self.setting("dhw_night_off", False)
+        on = b.state("dhw", "core:DHWOnOffState")
+        if d["night"] == "off" and night and on == "on" and not off_by_us and not b.recent_command("dhw", "setDHWOnOffState", 300):
+            await b.send("dhw", [("setDHWOnOffState", ["off"])], f"Eau chaude coupée la nuit jusqu'à {d['to']}")
+            self.db.set_setting("dhw_night_off", True)
+        elif off_by_us and (not night or d["night"] != "off") and not b.recent_command("dhw", "setDHWOnOffState", 300):
+            if on == "off":
+                await b.send("dhw", [("setDHWOnOffState", ["on"])], "Eau chaude rallumée (fin de nuit)")
+            self.db.set_setting("dhw_night_off", False)
+
+    def set_dhw_plan(self, body: dict) -> dict:
+        d = {**self.dhw_plan, **{k: body[k] for k in DEFAULT_DHW if k in body}}
+        for k in ("comfort", "eco"):
+            d[k] = int(round(float(d[k])))
+            if not 30 <= d[k] <= 65:
+                raise ValueError("Température d'eau chaude entre 30 et 65 °C")
+        if d["eco"] > d["comfort"]:
+            raise ValueError("L'éco doit être inférieure ou égale au confort")
+        if d["night"] not in ("comfort", "eco", "off"):
+            raise ValueError("Valeur invalide pour la nuit")
+        P.hm(d["from"]), P.hm(d["to"])
+        self.db.set_setting("dhw_plan", d)
+        if d["night"] != "comfort" and not self.setting("dhw_plan_since"):
+            self.db.set_setting("dhw_plan_since", time.time())
+        self.db.log("info", "planning", f"Eau chaude : confort {d['comfort']} °C, éco {d['eco']} °C, nuit "
+                    + {"comfort": "confort", "eco": "en éco", "off": "coupée"}[d["night"]] + f" de {d['from']} à {d['to']}")
+        self.kick()
+        return d
+
+    def set_season(self, body: dict) -> dict:
+        s = {**self.season, **{k: body[k] for k in DEFAULT_SEASON if k in body}}
+        if s["mode"] not in ("winter", "summer", "auto"):
+            raise ValueError("Saison invalide")
+        s["summer_above"], s["winter_below"] = float(s["summer_above"]), float(s["winter_below"])
+        if s["winter_below"] >= s["summer_above"]:
+            raise ValueError("Le seuil hiver doit être sous le seuil été")
+        self.db.set_setting("season", s)
+        # En Auto, on repart de l'hiver (chauffage en marche) et la météo décide.
+        self.db.set_setting("season_state", s["mode"] if s["mode"] != "auto" else "winter")
+        self.db.log("info", "planning", "Saison : " + {"winter": "hiver", "summer": "été", "auto": "automatique"}[s["mode"]])
+        self.kick()
+        return s
+
+    def current_target(self) -> tuple[float | None, str]:
+        """Consigne de chauffage visée maintenant, et d'où elle vient."""
+        a = self.absence()
+        if a and a["start_ts"] <= time.time():
+            return a["temp"], "absence"
+        if self.summer_active():
+            return None, "summer"
+        if self.boiler.state("zone", "core:DerogationOnOffState") == "on":
+            t = self.boiler.state("zone", "core:DerogatedTargetTemperatureState")
+            return (float(t) if t is not None else None), "thermostat"
+        want = P.desired_targets(self.plan(), P.now_local(), self.cold_active(), self.cold, self.setting("manual"))
+        return want["current"], "manual" if want.get("manual") else "planning"
 
     async def _handle_override(self, plan: P.Plan, now: datetime) -> None:
         b = self.boiler
@@ -291,17 +422,29 @@ class Controller:
 
     # ---------------------------------------------------------------- météo
     async def update_weather(self) -> None:
+        """Météo Open-Meteo : actuelle, horaire (stockée) et moyenne des 3 prochains jours."""
         c = self.cold
-        if not c["enabled"] or c["lat"] is None or c["lon"] is None:
+        if c["lat"] is None or c["lon"] is None:
             return
         try:
             async with httpx.AsyncClient(timeout=15) as http:
                 r = await http.get(
                     "https://api.open-meteo.com/v1/forecast",
-                    params={"latitude": c["lat"], "longitude": c["lon"], "current": "temperature_2m"},
+                    params={"latitude": c["lat"], "longitude": c["lon"], "current": "temperature_2m",
+                            "hourly": "temperature_2m", "daily": "temperature_2m_mean",
+                            "past_days": 2, "forecast_days": 4, "timezone": "auto", "timeformat": "unixtime"},
                 )
                 r.raise_for_status()
-                self.outside = {"temp": r.json()["current"]["temperature_2m"], "ts": time.time(), "error": None}
+                j = r.json()
+            now = time.time()
+            for ts, t in zip(j["hourly"]["time"], j["hourly"]["temperature_2m"]):
+                if t is not None and ts <= now:
+                    self.db.execute("INSERT OR REPLACE INTO weather(ts, temp) VALUES (?,?)", (float(ts), float(t)))
+            # Moyenne des 3 prochains jours (la réponse contient aussi les jours passés).
+            means = [m for t, m in zip(j["daily"]["time"], j["daily"]["temperature_2m_mean"])
+                     if t > now and m is not None][:3]
+            self.outside = {"temp": j["current"]["temperature_2m"], "ts": now, "error": None,
+                            "mean3": round(sum(means) / len(means), 1) if means else None}
         except Exception as exc:  # noqa: BLE001
             self.outside["error"] = str(exc)
             if not P.is_fresh(self.outside.get("ts"), 3 * 3600):
@@ -316,6 +459,11 @@ class Controller:
             last = self.db.last_reading(name)
             if not last or last["wh"] != float(v) or time.time() - last["ts"] > 3600:
                 self.db.add_reading(name, float(v))
+        try:
+            target, kind = self.current_target()
+            self.db.execute("INSERT INTO targets(ts, target, kind) VALUES (?,?,?)", (time.time(), target, kind))
+        except P.PlanningError:
+            pass
 
     def consumption(self, days: int = 31) -> dict:
         """Consommation par jour (kWh) calculée à partir des compteurs cumulés."""
@@ -336,3 +484,33 @@ class Controller:
                 if day >= since.strftime("%Y-%m-%d"):
                     out.setdefault(day, {})[name] = round(kwh, 2)
         return dict(sorted(out.items()))
+
+    # ------------------------------------------------------------ économies
+    def savings(self) -> dict:
+        price = float(self.setting("gas_price", 0.10))
+        first = self.db.query("SELECT MIN(ts) AS t FROM targets")[0]["t"]
+        out: dict[str, Any] = {"since": first, "price": price}
+        if first is None:
+            return {**out, "heating": None, "dhw": {"status": "off"}}
+        # Heures complètes depuis le premier relevé, hors absence et mode été (pas d'économie revendiquée).
+        tz_hours: dict[float, list[float]] = {}
+        for r in self.db.query("SELECT ts, target, kind FROM targets WHERE ts >= ?", (first,)):
+            if r["kind"] in ("absence", "summer") or r["target"] is None:
+                continue
+            tz_hours.setdefault(r["ts"] // 3600 * 3600, []).append(r["target"])
+        weather = {r["ts"]: r["temp"] for r in self.db.query("SELECT ts, temp FROM weather WHERE ts >= ?", (first - 3600,))}
+        hours = [(P.ts_local(h), sum(v) / len(v), weather[h]) for h, v in sorted(tz_hours.items()) if h in weather]
+        base = P.Plan(BASELINE["presets"], BASELINE["week"])
+        days = max(1, (time.time() - first) / 86400)
+        conso = self.consumption(int(days) + 2)
+        covered = {h.strftime("%Y-%m-%d") for h, _, _ in hours}
+        heat_kwh = sum(v.get("heating", 0.0) for d, v in conso.items() if d in covered)
+        heating = SV.heating_savings(hours, lambda dt: base.slot_at(dt)[0].preset["temp"], heat_kwh) if heat_kwh > 0 else None
+        since = self.setting("dhw_plan_since")
+        dhw = SV.dhw_savings({d: v.get("dhw", 0.0) for d, v in self.consumption(int(days) + 20).items()},
+                             P.ts_local(since) if since else None, P.now_local().strftime("%Y-%m-%d"))
+        total = (heating["kwh"] if heating else 0.0) + (dhw.get("kwh", 0.0) if dhw.get("status") == "ok" else 0.0)
+        out.update(heating=heating, dhw=dhw, kwh=round(total, 1), eur=round(total * price, 2),
+                   winter_eur=round(total / days * SV.WINTER_DAYS * price) if days >= 3 else None,
+                   days=round(days, 1))
+        return out

@@ -8,7 +8,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(self.registration.showNotification(data.title || "Chaudière", {
     body: data.body || "",
     icon: "/static/icon-512.png",
-    badge: "/static/icon-192.png",
+    badge: "/static/badge-96.png",
     data: { url: data.url || "/" },
     tag: data.tag,
   }));

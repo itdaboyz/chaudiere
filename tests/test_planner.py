@@ -84,3 +84,32 @@ def test_next_change_and_program_compare():
     s, when = plan.next_change(at(23, 0))
     assert s.preset["id"] == "reveil" and when.hour == 6 and when.day == 8
     assert P.program_ranges(plan.boiler_program()) == P.program_ranges(plan.boiler_program())
+
+
+# ------------------------------------------------------------ économies
+from datetime import datetime as _dt
+
+from app import savings as SV
+
+
+def test_heating_savings_lower_setpoint_saves():
+    hours = [(_dt(2026, 12, 8, h), 18.0, 5.0) for h in range(24)]  # visé : 18° toute la journée
+    res = SV.heating_savings(hours, lambda dt: 20.0, heating_kwh=26.0)  # ancien : 20°
+    # 13 DH réels/h contre 15 avant → k = 26/(13*24), économie = k * 2 * 24 = 4 kWh
+    assert res["kwh"] == 4.0
+    assert res["pct"] == round(100 * 2 / 15, 1)
+
+
+def test_heating_savings_needs_data():
+    assert SV.heating_savings([], lambda dt: 20.0, 10.0) is None
+
+
+def test_dhw_savings_reference_then_ok():
+    since = _dt(2026, 12, 10, 12)
+    per_day = {f"2026-12-0{d}": 2.0 for d in range(5, 10)}  # 5 jours de référence à 2 kWh
+    per_day.update({"2026-12-10": 1.7, "2026-12-11": 1.5, "2026-12-12": 1.6, "2026-12-13": 9.9})
+    res = SV.dhw_savings(per_day, since, today="2026-12-13")
+    assert res["status"] == "ok" and res["ref_days"] == 5 and res["days"] == 2
+    assert res["kwh"] == 0.9
+    assert SV.dhw_savings({"2026-12-09": 2.0}, since, "2026-12-13")["status"] == "reference"
+    assert SV.dhw_savings(per_day, None, "2026-12-13")["status"] == "off"

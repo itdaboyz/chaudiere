@@ -28,6 +28,8 @@ const I = {
   pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   palm: '<path d="M3 21h18M12 21V9M12 9c-4 0-7 2-8 5 3-1 5-1 8 0 3-1 5-1 8 0-1-3-4-5-8-5z"/>',
+  spin: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   ski: '<path d="m8 3 4 8 5-5 5 15H2L8 3z"/><path d="M4.14 15.08c2.62-1.57 5.24-1.43 7.86.42 2.74 1.94 5.49 2 8.23.19"/>',
   snow: '<path d="M12 2v20M4 7l16 10M20 7 4 17"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
@@ -45,7 +47,13 @@ const I = {
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>',
 };
-const tripIcon = () => { const m = new Date().getMonth(); return m >= 3 && m <= 9 ? "palm" : "ski"; };
+// Plage en été, ski en hiver : suit la saison de l'appli (Auto/Été), sinon le mois.
+const tripIcon = () => {
+  const se = S.status?.season;
+  if (se && se.mode !== "winter") return se.summer ? "palm" : "ski";
+  const m = new Date().getMonth();
+  return m >= 3 && m <= 9 ? "palm" : "ski";
+};
 const svg = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 
 function toast(msg, err = false) {
@@ -103,7 +111,10 @@ async function refresh() {
     if (route === "planning" || !S.planning) S.planning = await api("/api/planning");
     if (route === "reglages" || !S.settings) S.settings = await api("/api/settings");
     if (route === "journal") S.journal = await api("/api/journal?limit=300" + (S.jfilter ? `&${S.jfilter}` : ""));
-    if (route === "conso") S.conso = await api(`/api/consumption?days=${S.consoMode === "year" ? 365 : 45}`);
+    if (route === "conso") {
+      S.conso = await api(`/api/consumption?days=${S.consoMode === "year" ? 365 : 45}`);
+      S.savings = await api("/api/savings");
+    }
   } catch (e) {
     S.error = S.error || e.message;
   }
@@ -160,6 +171,7 @@ function viewHome() {
   const p = st.plan || {};
   const ov = st.thermostat_override;
   const ab = st.absence && st.absence.start_ts * 1000 <= Date.now() ? st.absence : null;
+  const summer = st.season?.summer && !ab;
   let target = S.pending ?? (ov ? st.zone.derogated_target : p.target);
   if (ab) target = ab.temp;
   // Confirmé = la chaudière a bien la température du niveau en cours (confort ou éco).
@@ -196,8 +208,16 @@ function viewHome() {
       <div><div class="small muted">Thermostat</div>
         <div class="big-temp ${offline ? "stale" : ""}">${num(st.room.temp)}<small>°</small></div>
         ${offline ? `<div class="small" style="color:var(--red-text);font-weight:600">il y a ${ago(st.ages.sensor)}</div>` : ""}</div>
-      <span class="badge b-acc">${esc(profile)}</span>
+      ${summer ? `<span class="badge b-warn">${svg("sun", 16)}Mode été</span>` : `<span class="badge b-acc">${esc(profile)}</span>`}
     </div>
+${summer ? `
+    <div style="border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center">
+      <b style="font-size:17px">Chauffage coupé</b>
+      <span class="small muted">Eau chaude conservée.${st.season.mode === "auto" && st.season.mean3 != null ? ` Passage automatique : ${num(st.season.mean3)}° de moyenne prévue sur 3 jours.` : ""}</span>
+    </div>
+    ${st.season.mode === "auto" ? `<div class="row" style="font-size:14px"><span class="muted">Reprise auto</span><span>sous ${num(st.season.winter_below, 0)}° de moyenne</span></div>` : ""}
+    <button class="pill sm" style="align-self:center;border-color:var(--accent);color:var(--accent-text);font-weight:600" data-act="winter">Rallumer le chauffage</button>
+` : `
     <div class="row" style="border-top:1px solid var(--line);padding-top:14px">
       <button class="round" aria-label="Baisser la consigne" data-act="sp" data-d="-0.5" ${ab ? "disabled" : ""}>−</button>
       <div class="setpoint"><div class="small muted">Consigne</div>
@@ -207,12 +227,13 @@ function viewHome() {
     </div>
     <div class="row" style="font-size:14px"><span class="muted">Ensuite</span><span>${nextLine}</span></div>
     ${ov || p.manual ? `<button class="pill violet sm" style="align-self:center" data-act="back">Revenir au planning</button>` : ""}
+`}
   </div>
   <div class="grid2">
-    <button class="card" style="border:none;text-align:left;gap:2px" data-act="boost" aria-label="Eau chaude, appuyer pour le boost">
-      <span class="small muted">Eau chaude</span>
+    <button class="card" style="border:none;text-align:left;gap:2px" data-act="dhw" aria-label="Eau chaude : réglages et boost">
+      <span class="small muted">Eau chaude ›</span>
       <b style="font-size:20px">${st.dhw.on ? `${num(st.dhw.target, 0)}°` : "coupée"}</b>
-      <span class="small ${st.dhw.boost ? "" : "muted"}" style="${st.dhw.boost ? "color:var(--accent);font-weight:600" : ""}">${st.dhw.boost ? "Boost en cours" : "Boost : appuyer"}</span>
+      <span class="small ${st.dhw.boost ? "" : "muted"}" style="${st.dhw.boost ? "color:var(--accent);font-weight:600" : ""}">${st.dhw.boost ? "Boost en cours" : dhwLine(st)}</span>
     </button>
     <a href="#/conso" class="card" style="gap:2px">
       <span class="small muted">Aujourd'hui</span>
@@ -221,6 +242,13 @@ function viewHome() {
     </a>
   </div>
   ${st.absence ? "" : `<button class="pill block" style="min-height:48px" data-act="absence"><span style="color:var(--accent)">${svg(tripIcon())}</span>Je pars</button>`}`;
+}
+
+function dhwLine(st) {
+  const d = st.dhw_plan;
+  if (!d || d.night === "comfort") return "confort jour et nuit";
+  if (d.night_now) return d.night === "off" ? `coupée jusqu'à ${d.to}` : `éco jusqu'à ${d.to}`;
+  return `${d.night === "off" ? "coupée" : "éco"} à ${d.from}`;
 }
 
 let spTimer = null;
@@ -311,6 +339,30 @@ async function savePlanning(presets, week, msg = "Planning enregistré") {
 }
 
 // ------------------------------------------------------------------ conso
+function savingsCard() {
+  const V = S.savings;
+  if (!V || !V.since) return "";
+  const h = V.heating, d = V.dhw || {};
+  const sign = (k) => (k > 0 ? "−" : k < 0 ? "+" : "") + num(Math.abs(k), 0);
+  const row = (color, title, sub, right) => `<div class="kv" style="min-height:48px"><span style="display:flex;align-items:center;gap:10px"><i style="width:10px;height:10px;border-radius:3px;background:${color};display:inline-block"></i><span style="display:flex;flex-direction:column"><span style="color:var(--text);font-size:14px">${title}</span><span class="small muted">${sub}</span></span></span>${right}</div>`;
+  const val = (kwh, pct) => `<span style="text-align:right"><b style="color:${kwh >= 0 ? "var(--green)" : "var(--red-text)"}">${sign(kwh)} kWh</b><br><span class="small muted">${pct > 0 ? "−" : "+"}${num(Math.abs(pct), 0)} %</span></span>`;
+  const heatRow = h ? row("var(--accent)", "Chauffage", "plages plus précises", val(h.kwh, h.pct))
+    : row("var(--accent)", "Chauffage", "en attente de la météo et d'un jour de relevés", `<span class="small muted">—</span>`);
+  const dhwRow = d.status === "ok" ? row("var(--blue)", "Eau chaude", `${S.status.dhw_plan?.night === "off" ? "coupée" : "éco"} la nuit`, val(d.kwh, d.pct))
+    : d.status === "reference" ? row("var(--blue)", "Eau chaude", `référence en cours : ${d.ref_days}/14 jours`, `<span class="small muted">—</span>`)
+    : d.status === "waiting" ? row("var(--blue)", "Eau chaude", "premier jour complet demain", `<span class="small muted">—</span>`)
+    : row("var(--blue)", "Eau chaude", "active un planning la nuit pour mesurer", `<span class="small muted">—</span>`);
+  const total = V.kwh || 0;
+  return `<div class="card" style="gap:8px">
+    <div class="row" style="align-items:baseline"><b style="font-size:14px">Économies grâce à l'appli</b><span class="small muted">depuis le ${dayName(V.since * 1000, { day: "numeric", month: "short" })}</span></div>
+    <div class="row" style="justify-content:flex-start;align-items:baseline;gap:12px"><span style="font-size:32px;font-weight:700;letter-spacing:-1px;color:${total >= 0 ? "var(--green)" : "var(--red-text)"}">${total >= 0 ? "−" : "+"}${num(Math.abs(V.eur), 2)} €</span><span class="muted">${num(Math.abs(total), 0)} kWh ${total >= 0 ? "évités" : "en plus"}</span></div>
+    ${heatRow}${dhwRow}
+    <div class="small muted" style="line-height:1.45">${V.winter_eur != null ? `À ce rythme : <b style="color:var(--text)">~${num(V.winter_eur, 0)} € sur l'hiver</b>. ` : "Estimation affinée après 3 jours. "}Chauffage comparé à ton ancien programme Cozytouch à la même météo ; eau chaude comparée aux 14 jours avant son planning.</div>
+    <details><summary class="small" style="color:var(--accent);text-decoration:underline;cursor:pointer;min-height:32px;display:flex;align-items:center;list-style:none">Comment c'est calculé</summary>
+    <p class="small muted" style="line-height:1.5;margin:4px 0 0">Chauffage : chaque heure, l'écart entre la consigne visée et la température dehors (degrés-heures) est comparé à celui qu'aurait donné l'ancien programme (06:15–08:30 et 17:45–24:00 en semaine, 20°/18°). Le rapport kWh mesurés / degrés-heures de ta maison convertit la différence en kWh. Les heures d'absence et de mode été sont exclues.<br>Eau chaude : moyenne des kWh par jour sur les 14 jours complets avant le planning, comparée à chaque jour complet après.</p></details>
+  </div>`;
+}
+
 function viewConso() {
   const C = S.conso;
   const st = S.status;
@@ -358,6 +410,7 @@ function viewConso() {
     </div>
     <div class="ticks"><span>${labels[0] || ""}</span><span>${labels[1] || ""}</span></div>
   </div>
+  ${savingsCard()}
   <div class="banner info">Calculé à partir des 3 compteurs de gaz de la chaudière (total, chauffage, eau chaude), relevés par le serveur. Estimation de la chaudière, pas la facture.</div>`;
 }
 
@@ -365,10 +418,16 @@ function viewConso() {
 function deviceCard(title, role, rows) {
   const a = S.status.ages[role];
   const stale = S.settings ? S.settings.stale_minutes * 60 : 900;
-  // L'âge global est déjà dans la pastille en haut : on ne l'affiche ici que si cet appareil est en retard.
+  // L'âge global est déjà dans la pastille en haut : on ne l'affiche ici que si cet appareil est en retard,
+  // ou pendant une relecture forcée (état de chaque appareil).
   const late = a == null || a > stale;
+  const rf = S.status.refresh?.roles?.[role];
+  const tag = rf === "pending" ? `<span class="small" style="font-weight:600;color:var(--amber-text)">${svg("spin", 12)} en attente</span>`
+    : rf === "done" ? `<span class="small" style="font-weight:600;color:var(--green)">✓ relue</span>`
+    : rf === "timeout" || rf === "error" ? `<span class="small" style="font-weight:600;color:var(--red-text)">pas de réponse</span>`
+    : late ? `<span class="small" style="font-weight:600;color:var(--amber-text)">● ${a == null ? "jamais reçu" : "il y a " + ago(a)}</span>` : "";
   return `<div class="card" style="gap:0;padding:10px 16px">
-    <div class="row" style="padding-bottom:4px"><b style="font-size:15px">${title}</b>${late ? `<span class="small" style="font-weight:600;color:var(--amber-text)">● ${a == null ? "jamais reçu" : "il y a " + ago(a)}</span>` : ""}</div>
+    <div class="row" style="padding-bottom:4px"><b style="font-size:15px">${title}</b>${tag}</div>
     ${rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`).join("")}</div>`;
 }
 
@@ -388,24 +447,38 @@ function viewDiag() {
     <div style="display:flex;flex-direction:column;align-items:center;gap:2px;flex:1"><span>Box</span>${ok(c.gateway, c.gateway ? "en ligne" : "hors ligne")}</div>
   </div>
   ${c.error && !c.cloud ? `<div class="banner err" style="font-size:13px">${esc(c.error)}</div>` : ""}
+  ${(() => {
+    const rf = st.refresh;
+    const run = rf && rf.running;
+    return `<div class="grid2"><button class="pill" data-act="resend">Renvoyer ${deg(st.plan?.target)}</button><button class="pill primary" data-act="refresh" ${run ? "disabled" : ""}>${run ? `${svg("spin", 14)} Relecture ${rf.done}/${rf.total}` : "Relire la chaudière"}</button></div>
+    ${run ? `<span class="small muted" style="text-align:center;margin-top:-4px">La chaudière renvoie ses valeurs, en général en 5 à 30 s.</span>` : ""}`;
+  })()}
   ${deviceCard("Zone 1 · thermostat", "zone", [
     ["Température", deg(st.room.temp)],
     ["Consigne effective", deg(z.effective_target)],
     ["Confort / éco", `${deg(z.comfort)} / ${deg(z.eco)}`],
     ["Mode · profil", `${modeFr[z.mode] || z.mode || "—"} · ${z.profile || "—"}`],
-    ["Dérogation", z.derogation ? `oui · ${deg(z.derogated_target)}` : "non"],
+    ["Changement au thermostat", st.thermostat_override ? `<span style="color:var(--violet)">${deg(z.derogated_target)}${st.thermostat_override.until ? ` · jusqu'à ${hm(st.thermostat_override.until * 1000)}` : ""}</span>` : "aucun"],
   ])}
   ${deviceCard("Chaudière", "boiler", [
     ["Code erreur", st.boiler.error_code == 0 ? "0 (aucun)" : `<span style="color:var(--red)">${esc(st.boiler.error_code)}</span>`],
-    ["Fonctionnement", st.boiler.operating_mode === "heating" ? "chauffage" : esc(st.boiler.operating_mode)],
+    ["Fonctionnement", { heating: "chauffage", stop: "arrêt", dhw: "eau chaude seule" }[st.boiler.operating_mode] || esc(st.boiler.operating_mode)],
+    ["Chauffage", z.heating_on ? "en marche" : st.season?.summer ? "coupé (mode été)" : "coupé"],
     ["Signal radio", `${esc(st.boiler.rssi_level)} (${num(st.boiler.rssi, 0)})`],
   ])}
   ${deviceCard("Eau chaude", "dhw", [
     ["Cible", `${num(st.dhw.target, 0)}° · ${esc(st.dhw.mode)}`],
+    ["Confort / éco", `${num(st.dhw.comfort, 0)}° / ${num(st.dhw.eco, 0)}°`],
     ["Marche · boost", `${st.dhw.on ? "oui" : "non"} · ${st.dhw.boost ? "oui" : "non"}`],
   ])}
   ${lc ? `<div class="card" style="gap:4px"><b style="font-size:13px">Dernière commande · ${hm(lc.ts * 1000)}</b><span class="small">${esc(lc.reason)}</span><span class="small" style="color:${lc.status === "completed" ? "var(--green)" : lc.status === "failed" || lc.status === "error" ? "var(--red)" : "var(--muted)"}">${{ completed: "confirmée", sent: "envoyée, en attente", simulated: "simulée", failed: "refusée", error: "échec d'envoi", sending: "envoi…" }[lc.status] || lc.status}${lc.done_ts ? ` en ${Math.round(lc.done_ts - lc.ts)} s` : ""}</span></div>` : ""}
-  <div class="grid2"><button class="pill" data-act="resend">Renvoyer ${deg(st.plan?.target)}</button><button class="pill primary" data-act="refresh">Relire maintenant</button></div>
+  ${(() => {
+    const bi = st.boiler_info || {};
+    return `<details class="card" style="gap:0;padding:12px 16px"><summary style="font-size:15px;font-weight:600;cursor:pointer;list-style:none;display:flex;justify-content:space-between;min-height:28px">Fiche chaudière<span class="muted">⌄</span></summary>
+      ${[["Référence", esc(bi.model || "—")], ["Type", esc(bi.type || "—")], ["Firmware", esc(bi.version || "—")],
+         ["Programme horaire actif", bi.program ? `n° ${esc(bi.program)}${String(bi.program) === "1" ? " · calé par l'appli" : ""}` : "—"],
+         ["Zones", esc(bi.zones ?? "—")]].map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`).join("")}</details>`;
+  })()}
   <a href="#/journal" class="card" style="flex-direction:row;align-items:center;gap:12px">
     <div class="grow" style="flex:1;display:flex;flex-direction:column;gap:2px"><b style="font-size:15px">Journal</b><span class="small muted">${st.alerts_24h ? `${st.alerts_24h} alerte(s) ces dernières 24 h` : "Aucune alerte ces dernières 24 h"}</span></div>
     ${st.alerts_24h ? `<span class="badge b-err" style="padding:2px 8px">${st.alerts_24h}</span>` : ""}<span class="muted" style="font-size:20px">›</span></a>
@@ -450,6 +523,19 @@ function viewSettings() {
     ${item("cloud", "", "Compte Cozytouch", st.connection.cloud ? "connecté" : "déconnecté", `<button class="pill sm" data-act="reconnect">Reconnecter</button>`)}
     ${item("plug", st.dry_run ? "red" : "", "Envoi réel à la chaudière", st.dry_run ? "désactivé : mode simulation" : "activé", sw("live_mode", !st.dry_run, "Envoi réel à la chaudière"))}
   </div>
+  <h2 class="sec">Saison</h2>
+  ${(() => {
+    const se = st.season || { mode: "winter", summer_above: 18, winter_below: 15 };
+    const b = (v, l) => `<button role="radio" aria-checked="${se.mode === v}" data-act="season" data-v="${v}">${l}</button>`;
+    return `<div class="card">
+      <div class="row" style="justify-content:flex-start;gap:12px"><span class="ico amber">${svg("sun")}</span><div class="grow" style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px">Chauffage</span><span class="small muted">l'eau chaude n'est jamais coupée</span></div></div>
+      <div class="seg" role="radiogroup" aria-label="Saison" style="display:grid;grid-template-columns:repeat(3,1fr)">${b("winter", "Hiver")}${b("summer", "Été")}${b("auto", "Auto")}</div>
+      ${se.mode === "auto" ? `
+      <div class="row"><span class="small muted" style="flex:1">Été au-dessus de <span class="small">(moyenne sur 3 jours)</span></span><label class="numwrap"><input style="width:2.1ch" inputmode="decimal" aria-label="Seuil été" data-season="summer_above" value="${num(se.summer_above, 0)}"><span class="deg">°</span></label></div>
+      <div class="row"><span class="small muted" style="flex:1">Hiver en dessous de</span><label class="numwrap"><input style="width:2.1ch" inputmode="decimal" aria-label="Seuil hiver" data-season="winter_below" value="${num(se.winter_below, 0)}"><span class="deg">°</span></label></div>
+      ${cold.lat == null ? `<span class="small" style="color:var(--red-text)">Renseigne la position pour la météo (en bas de page).</span>` : se.mean3 != null ? `<span class="small muted">Prévu : ${num(se.mean3)}° de moyenne sur les 3 prochains jours.</span>` : ""}` : ""}
+    </div>`;
+  })()}
   <h2 class="sec">Tarif et données</h2>
   <div class="list">
     ${item("euro", "", "Prix du gaz", "pour la page Conso", `<label class="numwrap"><input style="width:5.2ch" inputmode="decimal" aria-label="Prix du gaz en euros par kWh" data-num="gas_price" value="${num(s.gas_price, 3)}"><span>€/kWh</span></label>`)}
@@ -473,9 +559,9 @@ function viewSettings() {
   <h2 class="sec">Absence et météo</h2>
   <div class="list">
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
-    ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<button class="pill sm" data-act="geo">Ma position</button>`)}
+    ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`)}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.1</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.2</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
@@ -557,6 +643,30 @@ function sheetPreset(id) {
     `<div class="actions">${id ? `<button class="pill" style="color:var(--red)" data-act="pr-del" data-id="${esc(id)}">Supprimer</button>` : `<button class="pill" data-act="close">Annuler</button>`}<button class="pill primary" data-act="pr-save" data-id="${esc(id)}">Enregistrer</button></div>`);
 }
 
+function sheetDhw() {
+  const st = S.status;
+  const d = st.dhw_plan;
+  const seg = (v, l) => `<button role="radio" aria-checked="${d.night === v}" data-act="dhw-night" data-v="${v}">${l}</button>`;
+  openSheet("Eau chaude", `
+    <div class="row" style="background:var(--accent-bg);border-radius:16px;padding:12px 14px">
+      <div style="display:flex;flex-direction:column;gap:2px"><b style="font-size:15px">${st.dhw.on ? `${num(st.dhw.target, 0)}° · ${d.night_now && d.night === "eco" ? "nuit (éco)" : "confort"}` : "Coupée"}</b><span class="small muted">${dhwLine(st)}</span></div>
+      <button class="pill sm" style="border-color:var(--accent);color:var(--accent-text);font-weight:600" data-act="boost">${st.dhw.boost ? "Arrêter le boost" : "Boost"}</button>
+    </div>
+    ${stepper("dhw-comfort", d.comfort, "°", "Confort", 1)}
+    ${stepper("dhw-eco", d.eco, "°", "Éco", 1)}
+    <div class="row"><span style="font-size:14px;font-weight:600">La nuit</span><div class="seg" role="radiogroup" aria-label="Eau chaude la nuit" id="dhw-night">${seg("comfort", "Confort")}${seg("eco", "Éco")}${seg("off", "Coupée")}</div></div>
+    <div class="row"><span style="font-size:14px">De</span><div class="row" style="gap:8px"><input type="time" class="field" id="dhw-from" value="${d.from}" aria-label="Début de la nuit"><span style="font-size:14px">à</span><input type="time" class="field" id="dhw-to" value="${d.to}" aria-label="Fin de la nuit"></div></div>
+    <p class="small muted" style="margin:0;line-height:1.5">Comme pour le chauffage, l'appli change seulement les températures : la chaudière reste en mode programme. La coupure pendant une absence se règle dans « Je pars ».</p>`,
+    `<div class="actions"><button class="pill" data-act="close">Annuler</button><button class="pill primary" data-act="dhw-save">Enregistrer</button></div>`);
+}
+
+function sheetCity() {
+  openSheet("Ma ville", `<div class="row" style="gap:8px"><input class="field" id="city-q" placeholder="Ville ou code postal" style="flex:1" autocomplete="address-level2"><button class="pill primary sm" data-act="city-search">Chercher</button></div>
+    <div class="list" id="city-res" style="padding:0 14px"></div>
+    <p class="small muted" style="margin:0">Sert uniquement à lire la météo (Open-Meteo).</p>`);
+  setTimeout(() => document.getElementById("city-q")?.focus(), 50);
+}
+
 function sheetCopy() {
   const day = S.day ?? todayIdx();
   openSheet(`Copier ${DAYS[day].toLowerCase()} vers…`, `<div class="list">${DAYS.map((d, i) => i === day ? "" : `<label class="item"><span style="flex:1">${d}</span><input type="checkbox" class="copy-day" value="${i}" style="width:22px;height:22px;accent-color:var(--accent)"></label>`).join("")}</div>`,
@@ -573,6 +683,7 @@ document.addEventListener("click", async (e) => {
     const step = parseFloat(el.dataset.d);
     inp.value = (Math.round((v + step) * 10) / 10).toFixed(1).replace(".", ",");
     if (el.dataset.step === "ab-days") { inp.value = Math.max(1, Math.min(60, Math.round(v + step))); updateAbsenceSummary(); }
+    if (el.dataset.step.startsWith("dhw-")) inp.value = Math.max(30, Math.min(65, Math.round(v + step)));
     inp.style.width = `${inp.value.length + 0.1}ch`;
     return;
   }
@@ -581,13 +692,35 @@ document.addEventListener("click", async (e) => {
   const day = S.day ?? todayIdx();
   switch (a) {
     case "close": return closeSheet();
-    case "refresh": return act(() => api("/api/refresh", { method: "POST" }), "Relecture faite");
+    case "refresh":
+      await act(() => api("/api/refresh", { method: "POST" }), "Relecture demandée");
+      return pollRefresh();
+    case "dhw": return sheetDhw();
+    case "dhw-night":
+      el.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", b === el));
+      return;
+    case "dhw-save": {
+      const body = { comfort: Math.round(val("dhw-comfort")), eco: Math.round(val("dhw-eco")),
+        night: document.querySelector('#dhw-night [aria-checked="true"]')?.dataset.v || "comfort",
+        from: document.getElementById("dhw-from").value || "23:00", to: document.getElementById("dhw-to").value || "06:00" };
+      try {
+        await api("/api/dhw", { method: "PUT", body });
+        closeSheet();
+        toast("Eau chaude enregistrée");
+        return refresh();
+      } catch (err) { return toast(err.message, true); }
+    }
+    case "season": return act(() => api("/api/season", { method: "PUT", body: { mode: el.dataset.v } }), "Saison enregistrée");
+    case "winter":
+      if (!confirm("Rallumer le chauffage ? La saison passe sur Hiver.")) return;
+      return act(() => api("/api/season", { method: "PUT", body: { mode: "winter" } }), "Chauffage rallumé");
     case "resend": return act(() => api("/api/resend", { method: "POST" }), "Consigne renvoyée");
     case "reconnect": return act(() => api("/api/reconnect", { method: "POST" }), "Reconnexion en cours");
     case "back": S.pending = null; return act(() => api("/api/back-to-planning", { method: "POST" }), "Retour au planning");
     case "sp": return changeSetpoint(parseFloat(el.dataset.d));
     case "boost":
       if (!confirm(S.status.dhw.boost ? "Arrêter le boost d'eau chaude ?" : "Lancer un boost d'eau chaude ?")) return;
+      closeSheet();
       return act(() => api("/api/dhw/boost", { method: "POST", body: { on: !S.status.dhw.boost } }), "Demande envoyée");
     case "absence": return sheetAbsence();
     case "absence-stop":
@@ -672,8 +805,30 @@ document.addEventListener("click", async (e) => {
           S.planning = await api("/api/planning");
           render();
         },
-        () => toast("Position refusée", true),
+        (err) => {
+          // Souvent bloquée par un en-tête Permissions-Policy du proxy : on propose la ville.
+          toast(err.code === 1 ? "Position bloquée par le navigateur ou le proxy : choisis ta ville" : "Position indisponible : choisis ta ville", true);
+          sheetCity();
+        },
+        { timeout: 10000 },
       );
+    case "city": return sheetCity();
+    case "city-search": {
+      const q = document.getElementById("city-q").value.trim();
+      if (q.length < 2) return;
+      const box = document.getElementById("city-res");
+      box.innerHTML = `<div class="small muted">Recherche…</div>`;
+      try {
+        const res = await api(`/api/geocode?q=${encodeURIComponent(q)}`);
+        box.innerHTML = res.length ? res.map((g) => `<button class="item" style="width:100%;border:none;background:none;text-align:left" data-act="city-pick" data-lat="${g.lat}" data-lon="${g.lon}"><span style="flex:1">${esc(g.name)}</span><span class="small muted">${esc([g.admin, g.country].filter(Boolean).join(", "))}</span></button>`).join("") : `<div class="small muted">Aucune ville trouvée.</div>`;
+      } catch (e2) { box.innerHTML = `<div class="small" style="color:var(--red-text)">${esc(e2.message)}</div>`; }
+      return;
+    }
+    case "city-pick":
+      closeSheet();
+      await act(() => api("/api/cold", { method: "PUT", body: { lat: +el.dataset.lat, lon: +el.dataset.lon } }), "Position enregistrée");
+      S.planning = await api("/api/planning");
+      return render();
     case "push-on": return enablePush();
     case "push-test": return act(() => api("/api/push/test", { method: "POST" }), (r) => (r.sent ? "Notification envoyée" : "Aucun appareil abonné"));
   }
@@ -688,6 +843,11 @@ document.addEventListener("change", async (e) => {
     }
     return saveSetting({ [el.dataset.set]: el.checked });
   }
+  if (el.dataset.season) {
+    const v = parseFloat(el.value.replace(",", "."));
+    if (isNaN(v)) return toast("Valeur invalide", true);
+    return act(() => api("/api/season", { method: "PUT", body: { [el.dataset.season]: v } }), "Enregistré");
+  }
   if (el.dataset.num) {
     const v = parseFloat(el.value.replace(",", "."));
     if (isNaN(v)) return toast("Valeur invalide", true);
@@ -699,6 +859,14 @@ document.addEventListener("input", (e) => {
   if (e.target.closest(".numwrap") && e.target.id) e.target.style.width = `${Math.max(1, e.target.value.length) + 0.1}ch`;
   if (e.target.id === "ab-days") updateAbsenceSummary();
 });
+
+async function pollRefresh() {
+  for (let i = 0; i < 50; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    await refresh();
+    if (!S.status?.refresh?.running) return;
+  }
+}
 
 async function saveSetting(body) {
   try {
@@ -743,3 +911,6 @@ if ("serviceWorker" in navigator) {
 refresh();
 setInterval(() => { if (document.visibilityState === "visible" && !document.getElementById("sheet")) refresh(); }, 15000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.id === "city-q") document.querySelector('[data-act="city-search"]')?.click();
+});

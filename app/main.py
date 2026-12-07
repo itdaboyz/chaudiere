@@ -89,6 +89,27 @@ def settings() -> dict[str, Any]:
     return out
 
 
+def _version(v: Any) -> Any:
+    """La chaudière donne sa version en hexadécimal ASCII (ex. 41323832... → A182...)."""
+    try:
+        return bytes.fromhex(str(v)).decode("ascii").strip() or v
+    except (ValueError, UnicodeDecodeError):
+        return v
+
+
+def _override_end(ov: dict | None) -> float | None:
+    """Heure à laquelle l'appli mettra fin au changement fait au thermostat."""
+    if not ov:
+        return None
+    policy = S.db.get_setting("override_policy", "until_slot")
+    if policy == "2h":
+        return ov["since"] + 7200
+    if policy == "until_slot":
+        nxt = S.ctl.plan().next_change(P.ts_local(max(ov["slot_start"], time.time() - 60)))
+        return nxt[1].timestamp() if nxt else None
+    return None
+
+
 def _round(v: Any) -> Any:
     try:
         return round(float(v), 1)
@@ -161,10 +182,23 @@ def status(request: Request) -> dict:
             "on": b.state("dhw", "core:DHWOnOffState") == "on",
             "boost": b.state("dhw", "core:BoostOnOffState") == "on",
             "target": b.state("dhw", "core:TargetDHWTemperatureState"),
+            "comfort": b.state("dhw", "core:ComfortTargetDHWTemperatureState"),
+            "eco": b.state("dhw", "core:EcoTargetDHWTemperatureState"),
             "mode": b.state("dhw", "io:PassAPCDHWModeState"),
         },
         "plan": plan_info,
-        "thermostat_override": ov if ov and b.state("zone", "core:DerogationOnOffState") == "on" else None,
+        "thermostat_override": ({**ov, "until": _override_end(ov)}
+                                if ov and b.state("zone", "core:DerogationOnOffState") == "on" else None),
+        "refresh": b.refresh_status(),
+        "season": {**ctl.season, "summer": ctl.summer_active(), "mean3": ctl.outside.get("mean3")},
+        "dhw_plan": {**ctl.dhw_plan, "night_now": ctl.dhw_night(now)},
+        "boiler_info": {
+            "model": b.state("boiler", "core:ProductModelNameState"),
+            "type": b.state("boiler", "io:PassAPCProductTypeState"),
+            "version": _version(b.state("boiler", "core:VersionState")),
+            "program": b.state("zone", "core:ActiveHeatingTimeProgramState"),
+            "zones": b.state("boiler", "core:ZonesNumberState"),
+        },
         "override_policy": st["override_policy"],
         "absence": ctl.absence(),
         "cold": {**ctl.cold, "active": ctl.cold_active(), "outside": ctl.outside},
@@ -261,8 +295,39 @@ async def dhw_boost(body: dict = Body(...)) -> dict:
 
 @app.post("/api/refresh")
 async def refresh() -> dict:
-    await S.boiler.refresh_all()
-    return {"status": "ok"}
+    """Relecture forcée : la chaudière renvoie ses valeurs (suivi dans /api/status → refresh)."""
+    return {"status": "ok", "refresh": await S.boiler.force_refresh()}
+
+
+@app.put("/api/season")
+def put_season(body: dict = Body(...)) -> dict:
+    return S.ctl.set_season(body)
+
+
+@app.put("/api/dhw")
+def put_dhw(body: dict = Body(...)) -> dict:
+    return S.ctl.set_dhw_plan(body)
+
+
+@app.get("/api/geocode")
+async def geocode(q: str) -> list[dict]:
+    """Recherche d'une ville (Open-Meteo), quand la géolocalisation du navigateur est bloquée."""
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=10) as http:
+            r = await http.get("https://geocoding-api.open-meteo.com/v1/search",
+                               params={"name": q, "count": 5, "language": "fr", "format": "json"})
+            r.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise RuntimeError(f"Recherche de ville indisponible ({type(exc).__name__})") from exc
+    return [{"name": g["name"], "admin": g.get("admin1") or g.get("admin2"), "country": g.get("country"),
+             "lat": round(g["latitude"], 3), "lon": round(g["longitude"], 3)} for g in r.json().get("results", [])]
+
+
+@app.get("/api/savings")
+def savings() -> dict:
+    return S.ctl.savings()
 
 
 @app.post("/api/resend")

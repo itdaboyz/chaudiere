@@ -199,6 +199,10 @@ class FakeBackend:
             "setAbsenceStartDateTime": "core:AbsenceStartDateTimeState",
             "setAbsenceEndDateTime": "core:AbsenceEndDateTimeState",
             "setPassAPCHeatingMode": "io:PassAPCHeatingModeState",
+            "setHeatingOnOffState": "core:HeatingOnOffState",
+            "setComfortTargetDHWTemperature": "core:ComfortTargetDHWTemperatureState",
+            "setEcoTargetDHWTemperature": "core:EcoTargetDHWTemperatureState",
+            "setActiveHeatingTimeProgram": "core:ActiveHeatingTimeProgramState",
         }
         for name, params in commands:
             if name in mapping:

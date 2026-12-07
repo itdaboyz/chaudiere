@@ -37,6 +37,8 @@ class Boiler:
         self.latency_ms: float | None = None
         self.requests: list[float] = []  # horodatage des appels cloud (pour le compteur /h)
         self._listeners: list[Listener] = []
+        # Relecture forcée en cours : {"started": ts, "roles": {rôle: "pending"|"done"|"timeout"}, "execs": {exec_id: [rôles]}}
+        self.refresh: dict[str, Any] | None = None
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
 
@@ -171,6 +173,9 @@ class Boiler:
             self.db.log(level, "connection", f"{dev.label} {'disponible' if dev.available else 'indisponible'}")
 
     async def _exec_update(self, e: BackendEvent) -> None:
+        if self.refresh and e.exec_id in self.refresh["execs"]:
+            await self._refresh_done(e)
+            return
         rows = self.db.query("SELECT * FROM commands WHERE exec_id = ?", (e.exec_id,))
         if not rows:
             return
@@ -188,6 +193,74 @@ class Boiler:
             self.db.log("error", "command", f"Refusé par la chaudière : {row['reason']}",
                         {"commande": row["id"], "raison": e.failure})
             await self._emit("exec_done", {"id": row["id"], "ok": False, "failure": e.failure})
+
+    # ------------------------------------------------------- relecture forcée
+    REFRESH = {
+        "zone": ["refreshTargetTemperature", "refreshComfortHeatingTargetTemperature",
+                 "refreshEcoHeatingTargetTemperature", "refreshPassAPCHeatingMode",
+                 "refreshPassAPCHeatingProfile", "refreshDerogationRemainingTime"],
+        "boiler": ["refreshErrorCode", "refreshOperatingMode", "refreshZonesTemperature"],
+        "dhw": ["refreshTargetDHWTemperature", "refreshDHWOnOffState", "refreshPassAPCDHWMode"],
+    }
+    # Rôles relus quand la commande d'un autre appareil aboutit (la sonde n'a pas de commande).
+    REFRESH_ALSO = {"boiler": ["sensor"]}
+
+    async def force_refresh(self) -> dict[str, Any]:
+        """Demande à la chaudière de renvoyer ses valeurs, puis les relit appareil par appareil.
+
+        Ce ne sont que des lectures : elles partent aussi en mode simulation.
+        """
+        if self.refresh and time.time() - self.refresh["started"] < 90:
+            return self.refresh_status()
+        self.refresh = {"started": time.time(), "roles": {}, "execs": {}}
+        for role, names in self.REFRESH.items():
+            dev = self.devices.get(role)
+            if not dev:
+                continue
+            cmds = [(n, []) for n in names if not dev.commands or n in dev.commands]
+            if not cmds:
+                continue
+            roles = [role] + [r for r in self.REFRESH_ALSO.get(role, []) if r in self.devices]
+            for r in roles:
+                self.refresh["roles"][r] = "pending"
+            try:
+                self._count_request()
+                exec_id = await self.backend.execute(dev.url, cmds, label="chaudiere: relecture")
+                self.refresh["execs"][exec_id] = roles
+            except Exception as exc:  # noqa: BLE001
+                for r in roles:
+                    self.refresh["roles"][r] = "error"
+                self.db.log("warning", "connection", f"Relecture refusée par {dev.label}", {"erreur": str(exc)})
+        self.db.log("info", "connection", "Relecture forcée de la chaudière demandée")
+        return self.refresh_status()
+
+    async def _refresh_done(self, e: BackendEvent) -> None:
+        roles = self.refresh["execs"].pop(e.exec_id)
+        ok = (e.exec_state or "").upper().endswith("COMPLETED")
+        if not ok and not (e.exec_state or "").upper().endswith("FAILED"):
+            self.refresh["execs"][e.exec_id] = roles  # état intermédiaire : on attend la fin
+            return
+        for r in roles:
+            dev = self.devices.get(r)
+            if ok and dev:
+                self._count_request()
+                await self._apply_states(dev, await self.backend.get_state(dev.url))
+            self.refresh["roles"][r] = "done" if ok else "error"
+        if not self.refresh["execs"]:
+            took = time.time() - self.refresh["started"]
+            self.db.log("info", "connection", f"Relecture terminée en {int(took)} s")
+
+    def refresh_status(self) -> dict[str, Any] | None:
+        r = self.refresh
+        if not r:
+            return None
+        age = time.time() - r["started"]
+        roles = {k: ("timeout" if v == "pending" and age > 90 else v) for k, v in r["roles"].items()}
+        running = any(v == "pending" for v in roles.values())
+        if not running and age > 60:
+            return None  # terminé depuis un moment : plus rien à afficher
+        return {"started": r["started"], "running": running, "roles": roles,
+                "done": sum(v == "done" for v in roles.values()), "total": len(roles)}
 
     # ---------------------------------------------------------------- commandes
     async def send(self, role: str, commands: list[tuple[str, list]], reason: str) -> dict[str, Any]:

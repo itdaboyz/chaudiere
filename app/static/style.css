@@ -128,3 +128,6 @@ pre.json { font-size: 11px; background: var(--card); border-radius: 12px; paddin
 .numwrap input { width: 3.2ch; min-width: 1.5ch; border: 0; outline: 0; padding: 0; background: none; font: inherit; font-size: 16px; font-weight: 600; text-align: right; line-height: 40px; }
 .numwrap span { font-size: 14px; color: var(--muted); }
 .numwrap span.deg { font-size: 16px; font-weight: 600; color: var(--text); margin-left: -3px; }
+.ico.amber { background: #FEF3C7; color: #B45309; }
+summary::-webkit-details-marker { display: none; }
+.badge svg { vertical-align: -3px; margin-right: 2px; }

@@ -45,6 +45,20 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT NOT NULL
 );
 
+-- Météo horaire (Open-Meteo), pour l'adaptation au froid, le mode été et le calcul des économies.
+CREATE TABLE IF NOT EXISTS weather (
+    ts REAL PRIMARY KEY,          -- début de l'heure
+    temp REAL NOT NULL
+);
+
+-- Consigne de chauffage réellement visée, relevée toutes les 15 min (NULL = chauffage coupé).
+CREATE TABLE IF NOT EXISTS targets (
+    ts REAL NOT NULL,
+    target REAL,
+    kind TEXT NOT NULL            -- planning | manual | thermostat | absence | summer
+);
+CREATE INDEX IF NOT EXISTS targets_ts ON targets(ts);
+
 CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint TEXT PRIMARY KEY,
     data TEXT NOT NULL,
