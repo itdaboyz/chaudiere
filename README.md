@@ -1,43 +1,72 @@
 # Chaudière
 
-Webapp perso pour piloter une chaudière Atlantic Naema 2 Duo via l'API cloud Cozytouch (Overkiz), à la place de l'appli Cozytouch.
+Webapp auto-hébergée pour piloter une chaudière Atlantic Naema 2 Duo via l'API cloud Cozytouch (Overkiz), à la place de l'appli Cozytouch.
+Un serveur FastAPI tourne en continu (planning, relectures, alertes) et sert une interface PWA installable sur le téléphone.
 
+## Fonctionnalités
+
+**Chauffage**
 - Plusieurs consignes nommées et un planning par jour, sans dérogation : le thermostat reste en mode programme.
   Le serveur cale le programme horaire n°1 de la chaudière (3 plages confort par jour au maximum) et réécrit les températures confort et éco à chaque créneau.
-- « Je pars » : absence gérée par la chaudière elle-même, relance du chauffage avant le retour.
-- Adaptation au froid (météo Open-Meteo), changements faits au thermostat détectés et respectés.
-- Consommation de gaz et coût, diagnostic, journal de toutes les commandes, notifications push.
+  Les formats non documentés (`setTimeProgramById`, dates d'absence) sont détectés automatiquement puis mémorisés : le cloud refuse un mauvais format avant tout effet sur la chaudière.
+- Changements faits au thermostat détectés et respectés, avec bouton « Revenir au planning ».
+- Adaptation au froid selon la météo en ligne (Open-Meteo), sans sonde extérieure ; ville choisie par recherche si la géolocalisation est bloquée.
+- Saison Hiver / Été / Auto : en été le chauffage est coupé et l'eau chaude conservée ; en auto, bascule sur la moyenne des températures extérieures des 3 derniers jours.
+- Filet de sécurité en hiver : si la zone passe en mode « stop » (« chauffage coupé » dans Cozytouch) ou reste éteinte alors que la pièce est sous la consigne, le serveur la remet sur le programme, avec une limite de fréquence.
 
-Un seul conteneur : FastAPI + pyoverkiz + SQLite, interface PWA sans étape de build.
+**Absence et eau chaude**
+- « Je pars » : absence gérée par la chaudière elle-même (départ immédiat ou programmé, durée en jours), relance du chauffage avant le retour, eau chaude coupée en option.
+- Eau chaude : cibles confort et éco, éco ou coupée la nuit, boost.
+
+**Suivi**
+- Accueil : température de la pièce colorée selon l'écart à la consigne, tendance, badge « En chauffe » déduit.
+- Consommation de gaz (total, chauffage, eau chaude) et coût selon le prix du kWh.
+- Carte « Économies » : chauffage par la méthode des degrés-heures comparée à l'ancien programme de la chaudière, eau chaude par comparaison avant/après sur 14 jours.
+- Diagnostic : fiche chaudière, connexion de la box, relecture forcée des états, journal de toutes les commandes et de chaque passage on/off de la zone.
+- Notifications push (Web Push) : défaut chaudière, box déconnectée, commande refusée, pièce trop froide, changement au thermostat. Chaque alerte se coupe dans Réglages.
+
+## Architecture
+
+Un seul conteneur : FastAPI + [pyoverkiz](https://github.com/iMicknl/python-overkiz-api) + SQLite, interface PWA en JavaScript sans étape de build.
+
+```
+app/
+  main.py        API HTTP, en-têtes de sécurité, anti-CSRF
+  controller.py  boucles de fond : planning, saison, eau chaude, absence, météo, relevés
+  planner.py     planning, consignes, conversion vers le programme horaire de la chaudière
+  boiler.py      état de la chaudière, envoi des commandes, mode simulation
+  backend.py     accès au cloud Overkiz, réel ou faux client rejouant un inventaire
+  savings.py     estimation des économies
+  notify.py      Web Push (clés VAPID générées au premier démarrage)
+  db.py          SQLite : réglages, journal, relevés
+  static/        PWA (index.html, app.js, sw.js, manifeste, icônes)
+```
 
 ## Installation
 
-L'image est construite par GitHub Actions à chaque push sur main et publiée sur `ghcr.io/itdaboyz/chaudiere` (amd64 et arm64).
+L'image est construite et testée par GitHub Actions à chaque push sur `main`, puis publiée sur `ghcr.io/itdaboyz/chaudiere:latest` (amd64 et arm64). Elle est publique et ne contient aucun secret.
 
-1. Le dépôt est privé, donc l'image aussi : se connecter une fois au registre avec un jeton GitHub (classic) ayant le droit `read:packages` :
-   ```sh
-   echo <jeton> | docker login ghcr.io -u itdaboyz --password-stdin
-   ```
-   (Ou rendre le paquet public dans GitHub > Packages > chaudiere > Package settings : l'image ne contient aucun secret.)
-2. Ajouter le bloc de `docker-compose.example.yml` dans la section `services:`.
-3. Ajouter au `.env` du compose :
+L'exemple suppose un docker compose derrière Traefik v2 avec Authelia ; l'appli n'a pas d'authentification propre et ne doit pas être exposée sans un proxy qui en pose une.
+
+1. Ajouter le bloc de [`docker-compose.example.yml`](docker-compose.example.yml) dans la section `services:` et adapter le réseau, le middleware Authelia et le nom d'hôte.
+2. Ajouter au `.env` du compose (voir [`.env.example`](.env.example)) :
    ```sh
    COZY_USER=adresse@exemple.fr
    COZY_PASS=motdepasse
    CHAUDIERE_VAPID_SUBJECT=mailto:vous@exemple.fr
    ```
-4. Lancer :
+3. Lancer :
    ```sh
    docker compose pull chaudiere && docker compose up -d chaudiere
    docker logs -f chaudiere
    ```
-5. Ouvrir `https://chaudiere.<domaine>` (derrière Authelia), puis « Installer l'application » dans le menu de Chrome.
+4. Ouvrir `https://chaudiere.<domaine>`, puis « Installer l'application » dans le menu de Chrome.
 
-Le routeur `chaudiere-pwa-rtr` du compose laisse passer sans Authelia le manifeste et les icônes (rien d'autre) :
-le serveur de Google qui fabrique l'appli Android doit pouvoir les télécharger. Sans lui, Chrome installe un simple
+Le routeur `chaudiere-pwa-rtr` du compose laisse passer sans Authelia le manifeste et les icônes, rien d'autre :
+le serveur de Google qui fabrique l'appli Android (WebAPK) doit pouvoir les télécharger. Sans lui, Chrome installe un simple
 raccourci (icône dans un carré, floue au lancement).
 
-Les données (base SQLite, clé des notifications) sont dans `$USERDIR/chaudiere`.
+Les données (base SQLite, clés des notifications) sont dans le volume monté sur `/data`.
 
 Au premier démarrage, le planning et la référence de la carte « Économies » sont repris du programme horaire n°1
 de la chaudière (réglages `week` et `baseline_week` en base). Le code ne contient qu'un planning générique de secours.
@@ -56,6 +85,16 @@ L'interrupteur l'emporte sur `DRY_RUN` et se recoupe à tout moment.
 docker compose pull chaudiere && docker compose up -d chaudiere
 ```
 
+Dependabot propose chaque semaine les mises à jour des dépendances Python, de l'image de base et des actions GitHub.
+
+## Sécurité
+
+- Authentification déléguée au proxy (Authelia) ; l'utilisateur est lu dans l'en-tête `Remote-User`.
+- Toute écriture (POST, PUT, PATCH, DELETE) venant d'un autre site est refusée (`Sec-Fetch-Site`, ou `Origin` comparé à `Host`) et journalisée.
+- En-têtes : Content-Security-Policy (`script-src 'self'`), `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`.
+- Entrées validées : couleur des consignes au format `#RRGGBB`, noms et identifiants bornés, consigne d'absence entre 5 et 20 °C, abonnements push en `https://` uniquement.
+- Le conteneur tourne sous un utilisateur non root, avec `no-new-privileges`.
+
 ## Développement
 
 ```sh
@@ -64,7 +103,7 @@ FAKE_BOILER=1 DATA_DIR=./data .venv/bin/uvicorn app.main:app --reload
 .venv/bin/python -m pytest
 ```
 
-`FAKE_BOILER=1` rejoue un inventaire réel (`app/fixtures/inventaire.json`) sans compte Cozytouch.
+`FAKE_BOILER=1` rejoue un inventaire d'exemple (`app/fixtures/inventaire.json`) sans compte Cozytouch.
 
 ## Variables
 
@@ -73,15 +112,14 @@ FAKE_BOILER=1 DATA_DIR=./data .venv/bin/uvicorn app.main:app --reload
 | `COZY_USER`, `COZY_PASS` | | compte Cozytouch |
 | `DRY_RUN` | `true` | simulation tant que l'envoi réel n'est pas activé dans Réglages |
 | `DATA_DIR` | `/data` | base et clés |
-| `USER_HEADER` | `Remote-User` | en-tête de l'utilisateur posé par Authelia |
+| `USER_HEADER` | `Remote-User` | en-tête de l'utilisateur posé par le proxy d'authentification |
 | `VAPID_SUBJECT` | `mailto:chaudiere@example.org` | contact exigé par les services de push |
+| `EVENT_POLL_SECONDS` | `5` | intervalle de lecture des événements Overkiz |
+| `FAKE_BOILER` | `false` | faux client pour le développement |
 | `TZ` | | fuseau horaire du planning |
 
 ## Points à vérifier en réel
 
-Ces formats ne sont pas documentés par Atlantic : ils sont déduits des états lus et protégés par la simulation.
-
-- `setTimeProgramById` (programme horaire de la chaudière).
-- Dates de début et de fin de l'absence.
+Le format des dates de début et de fin d'absence n'est pas documenté par Atlantic : il est détecté au premier envoi réel et n'a pas encore été confirmé sur une vraie absence.
 
 Si la chaudière refuse une commande, le journal affiche l'erreur et une notification est envoyée.
