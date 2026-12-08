@@ -8,7 +8,7 @@ Un serveur FastAPI tourne en continu (planning, relectures, alertes) et sert une
 **Chauffage**
 - Plusieurs consignes nommées et un planning par jour, sans dérogation : le thermostat reste en mode programme.
   Le serveur cale le programme horaire n°1 de la chaudière (3 plages confort par jour au maximum) et réécrit les températures confort et éco à chaque créneau.
-  Le format de `setTimeProgramById`, non documenté, est détecté automatiquement puis mémorisé.
+  Les formats non documentés (`setTimeProgramById`, dates d'absence) sont détectés automatiquement puis mémorisés : le cloud refuse un mauvais format avant tout effet sur la chaudière.
 - Changements faits au thermostat détectés et respectés, avec bouton « Revenir au planning ».
 - Adaptation au froid selon la météo en ligne (Open-Meteo), sans sonde extérieure ; ville choisie par recherche si la géolocalisation est bloquée.
 - Saison Hiver / Été / Auto : en été le chauffage est coupé et l'eau chaude conservée ; en auto, bascule sur la moyenne des températures extérieures des 3 derniers jours.
@@ -34,7 +34,8 @@ app/
   main.py        API HTTP, en-têtes de sécurité, anti-CSRF
   controller.py  boucles de fond : planning, saison, eau chaude, absence, météo, relevés
   planner.py     planning, consignes, conversion vers le programme horaire de la chaudière
-  boiler.py      client Overkiz (ou faux client rejouant un inventaire)
+  boiler.py      état de la chaudière, envoi des commandes, mode simulation
+  backend.py     accès au cloud Overkiz, réel ou faux client rejouant un inventaire
   savings.py     estimation des économies
   notify.py      Web Push (clés VAPID générées au premier démarrage)
   db.py          SQLite : réglages, journal, relevés
@@ -119,8 +120,6 @@ FAKE_BOILER=1 DATA_DIR=./data .venv/bin/uvicorn app.main:app --reload
 
 ## Points à vérifier en réel
 
-Ces formats ne sont pas documentés par Atlantic : ils sont déduits des états lus et protégés par la simulation.
-
-- Dates de début et de fin de l'absence.
+Le format des dates de début et de fin d'absence n'est pas documenté par Atlantic : il est détecté au premier envoi réel et n'a pas encore été confirmé sur une vraie absence.
 
 Si la chaudière refuse une commande, le journal affiche l'erreur et une notification est envoyée.
