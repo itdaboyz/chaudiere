@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -67,6 +68,44 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Chaudière", lifespan=lifespan)
+
+
+# ------------------------------------------------------------- sécurité
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+       "connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; "
+       "base-uri 'none'; form-action 'self'; object-src 'none'")
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CSP,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+}
+
+
+def _same_origin(request: Request) -> bool:
+    """Refuse les écritures venues d'un autre site (CSRF), même d'un autre sous-domaine du domaine."""
+    site = request.headers.get("sec-fetch-site")
+    if site is not None:
+        return site in ("same-origin", "none")
+    origin = request.headers.get("origin")
+    if origin is None:  # client hors navigateur (curl…)
+        return True
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    return origin.split("://", 1)[-1].rstrip("/") == host.split(",")[0].strip()
+
+
+@app.middleware("http")
+async def security(request: Request, call_next):
+    if request.method in UNSAFE_METHODS and not _same_origin(request):
+        S.db.log("warning", "system", "Requête refusée : origine étrangère",
+                 {"path": request.url.path, "origin": request.headers.get("origin"),
+                  "sec-fetch-site": request.headers.get("sec-fetch-site")})
+        return JSONResponse({"detail": "Origine refusée"}, status_code=403)
+    resp = await call_next(request)
+    for k, v in SECURITY_HEADERS.items():
+        resp.headers.setdefault(k, v)
+    return resp
 
 
 @app.exception_handler(ValueError)
@@ -242,11 +281,27 @@ def get_planning() -> dict:
 
 
 # ---------------------------------------------------------------- écriture
+COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def _check_preset(p: Any) -> None:
+    """Les consignes sont réaffichées telles quelles par l'interface : refuser tout ce qui n'est pas attendu."""
+    if not isinstance(p, dict):
+        raise ValueError("Consigne invalide")
+    if not isinstance(p.get("id"), str) or not 1 <= len(p["id"]) <= 40:
+        raise ValueError("Identifiant de consigne invalide")
+    if not isinstance(p.get("name"), str) or not 1 <= len(p["name"]) <= 40:
+        raise ValueError("Nom de consigne invalide (1 à 40 caractères)")
+    if not isinstance(p.get("color"), str) or not COLOR_RE.match(p["color"]):
+        raise ValueError("Couleur invalide (format #RRGGBB)")
+
+
 @app.put("/api/planning")
 def put_planning(body: dict = Body(...)) -> dict:
     presets = body.get("presets", S.ctl.presets)
     week = body.get("week", S.ctl.week)
     for p in presets:
+        _check_preset(p)
         if not 7 <= float(p["temp"]) <= 28:
             raise ValueError(f"{p['name']} : température hors plage (7–28 °C)")
     plan = P.Plan(presets, week)  # lève PlanningError si invalide
@@ -277,6 +332,8 @@ async def back_to_planning() -> dict:
 
 @app.post("/api/absence")
 async def absence(body: dict = Body(...)) -> dict:
+    if not 5 <= float(body.get("temp", 12)) <= 20:
+        raise ValueError("Température d'absence entre 5 et 20 °C")
     return await S.ctl.start_absence(
         days=int(body["days"]), return_hm=body.get("return_time", "18:00"),
         temp=float(body.get("temp", 12)), dhw_off=bool(body.get("dhw_off", True)),
@@ -380,6 +437,9 @@ def push_key() -> dict:
 
 @app.post("/api/push/subscribe")
 def push_subscribe(request: Request, body: dict = Body(...)) -> dict:
+    # Le serveur enverra des requêtes à cette adresse : seulement un service de push en https.
+    if not isinstance(body.get("endpoint"), str) or not body["endpoint"].startswith("https://"):
+        raise ValueError("Abonnement invalide")
     S.notifier.subscribe(body, user(request))
     return {"status": "ok"}
 
