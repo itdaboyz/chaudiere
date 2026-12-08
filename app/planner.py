@@ -1,6 +1,6 @@
 """Planning multi-consignes simulé sur les 2 niveaux de la chaudière.
 
-Principe (choisi avec Cyril) :
+Principe :
 - la chaudière reste en mode programme (internalScheduling), le thermostat affiche son mode normal ;
 - le serveur écrit le programme horaire n°1 de la chaudière : les créneaux « chauds » d'une
   journée deviennent des plages confort (3 maximum par jour), les autres des plages éco ;
@@ -30,14 +30,11 @@ def _slots(*pairs: tuple[str, str]) -> list[dict]:
     return [{"start": s, "preset": p} for s, p in pairs]
 
 
-# Planning initial = programme actuel de la chaudière (relevé dans l'inventaire du 7 déc.).
-_WEEKDAY = _slots(("00:00", "eco"), ("06:15", "confort"), ("08:30", "eco"), ("17:45", "confort"))
-DEFAULT_WEEK = {
-    "0": _WEEKDAY, "1": _WEEKDAY, "3": _WEEKDAY, "4": _WEEKDAY,
-    "2": _slots(("00:00", "eco"), ("06:15", "confort")),
-    "5": _slots(("00:00", "eco"), ("09:00", "confort")),
-    "6": _slots(("00:00", "eco"), ("09:00", "confort")),
-}
+# Planning générique, utilisé seulement si le programme de la chaudière n'a pas pu être lu au premier
+# démarrage (cf. Controller._adopt_boiler_program, qui reprend le programme réel de la chaudière).
+_WEEKDAY = _slots(("00:00", "eco"), ("06:30", "confort"), ("08:00", "eco"), ("18:00", "confort"), ("22:30", "eco"))
+_WEEKEND = _slots(("00:00", "eco"), ("08:00", "confort"), ("22:30", "eco"))
+DEFAULT_WEEK = {str(d): _WEEKDAY for d in range(5)} | {"5": _WEEKEND, "6": _WEEKEND}
 
 DEFAULT_COLD = {"enabled": False, "threshold": 2.0, "min_temp": 18.0, "advance_min": 30, "lat": None, "lon": None}
 
@@ -204,6 +201,25 @@ def desired_targets(plan: Plan, when: datetime, cold_active: bool, cold: dict,
             out["current"] = float(manual["temp"])
         out["manual"] = True
     return out
+
+
+def week_from_program(prog: Any, comfort: str = "confort", eco: str = "eco") -> dict | None:
+    """Planning confort/éco équivalent à un programme chaudière (core:TimeProgramXState)."""
+    ranges = program_ranges(prog)
+    if ranges is None:
+        return None
+    week = {}
+    for d, day in enumerate(ranges):
+        slots = [{"start": "00:00", "preset": eco}]
+        for a, b in sorted(day, key=lambda r: hm(r[0])):
+            if slots[-1]["start"] == a:
+                slots[-1]["preset"] = comfort
+            else:
+                slots.append({"start": a, "preset": comfort})
+            if hm(b) < 1440:
+                slots.append({"start": b, "preset": eco})
+        week[str(d)] = slots
+    return week
 
 
 def program_ranges(prog: Any) -> list[list[tuple[str, str]]] | None:
