@@ -28,10 +28,22 @@ def at(h, m, day=7):  # 7 déc. 2026 = lundi
 def test_default_week_matches_boiler_program():
     plan = P.Plan(P.DEFAULT_PRESETS, P.DEFAULT_WEEK)
     prog = plan.boiler_program()
-    assert prog[0] == {"monday": [{"start": "06:15", "end": "08:30"}, {"start": "17:45", "end": "24:00"},
+    assert prog[0] == {"monday": [{"start": "06:30", "end": "08:00"}, {"start": "18:00", "end": "22:30"},
                                   {"start": "00:00", "end": "00:00"}]}
-    assert prog[2]["wednesday"][0] == {"start": "06:15", "end": "24:00"}
-    assert prog[5]["saturday"][0] == {"start": "09:00", "end": "24:00"}
+    assert prog[5]["saturday"][0] == {"start": "08:00", "end": "22:30"}
+
+
+def test_week_from_program_roundtrip():
+    week = {**P.DEFAULT_WEEK,
+            "2": [{"start": "00:00", "preset": "confort"}, {"start": "09:00", "preset": "eco"}],
+            "6": [{"start": "00:00", "preset": "eco"}, {"start": "07:00", "preset": "confort"}]}
+    prog = P.Plan(P.DEFAULT_PRESETS, week).boiler_program()
+    back = P.week_from_program(prog)
+    assert P.Plan(P.DEFAULT_PRESETS, back).boiler_program() == prog
+    assert back["0"] == P.DEFAULT_WEEK["0"]
+    assert back["2"] == week["2"]
+    assert back["6"] == week["6"]
+    assert P.week_from_program("pas un programme") is None
 
 
 def test_levels_and_ranges():

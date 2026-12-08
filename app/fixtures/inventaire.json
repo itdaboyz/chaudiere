@@ -43,7 +43,7 @@
   }
  },
  {
-  "label": "IO (15346528)",
+  "label": "IO (10000001)",
   "widget": "IOStack",
   "ui_class": "ProtocolGateway",
   "controllable_name": "io:StackComponent",
@@ -95,12 +95,12 @@
     {
      "monday": [
       {
-       "start": "06:15",
-       "end": "08:30"
+       "start": "06:30",
+       "end": "08:00"
       },
       {
-       "start": "17:45",
-       "end": "24:00"
+       "start": "18:00",
+       "end": "22:30"
       },
       {
        "start": "00:00",
@@ -111,12 +111,12 @@
     {
      "tuesday": [
       {
-       "start": "06:15",
-       "end": "08:30"
+       "start": "06:30",
+       "end": "08:00"
       },
       {
-       "start": "17:45",
-       "end": "24:00"
+       "start": "18:00",
+       "end": "22:30"
       },
       {
        "start": "00:00",
@@ -127,12 +127,12 @@
     {
      "wednesday": [
       {
-       "start": "06:15",
-       "end": "24:00"
+       "start": "06:30",
+       "end": "08:00"
       },
       {
-       "start": "00:00",
-       "end": "00:00"
+       "start": "18:00",
+       "end": "22:30"
       },
       {
        "start": "00:00",
@@ -143,12 +143,12 @@
     {
      "thursday": [
       {
-       "start": "06:15",
-       "end": "08:30"
+       "start": "06:30",
+       "end": "08:00"
       },
       {
-       "start": "17:45",
-       "end": "24:00"
+       "start": "18:00",
+       "end": "22:30"
       },
       {
        "start": "00:00",
@@ -159,12 +159,12 @@
     {
      "friday": [
       {
-       "start": "06:15",
-       "end": "08:30"
+       "start": "06:30",
+       "end": "08:00"
       },
       {
-       "start": "17:45",
-       "end": "24:00"
+       "start": "18:00",
+       "end": "22:30"
       },
       {
        "start": "00:00",
@@ -175,8 +175,8 @@
     {
      "saturday": [
       {
-       "start": "09:00",
-       "end": "24:00"
+       "start": "08:00",
+       "end": "22:30"
       },
       {
        "start": "00:00",
@@ -191,8 +191,8 @@
     {
      "sunday": [
       {
-       "start": "09:00",
-       "end": "24:00"
+       "start": "08:00",
+       "end": "22:30"
       },
       {
        "start": "00:00",
@@ -488,7 +488,7 @@
   }
  },
  {
-  "label": "IO (8469725#2)",
+  "label": "IO (1000002#2)",
   "widget": "AtlanticPassAPCDHW",
   "ui_class": "WaterHeatingSystem",
   "controllable_name": "io:AtlanticPassAPCDHWComponent",
@@ -574,7 +574,7 @@
   }
  },
  {
-  "label": "IO (8469725#4)",
+  "label": "IO (1000002#4)",
   "widget": "CumulativeFossilEnergyConsumptionSensor",
   "ui_class": "ConsumptionSensor",
   "controllable_name": "io:TotalFossilEnergyConsumptionSensor",
@@ -593,7 +593,7 @@
   "commands": {}
  },
  {
-  "label": "IO (8469725#5)",
+  "label": "IO (1000002#5)",
   "widget": "CumulativeFossilEnergyConsumptionSensor",
   "ui_class": "ConsumptionSensor",
   "controllable_name": "io:DHWRelatedFossilEnergyConsumptionSensor",
@@ -612,7 +612,7 @@
   "commands": {}
  },
  {
-  "label": "IO (8469725#6)",
+  "label": "IO (1000002#6)",
   "widget": "CumulativeFossilEnergyConsumptionSensor",
   "ui_class": "ConsumptionSensor",
   "controllable_name": "io:HeatingRelatedFossilEnergyConsumptionSensor",
@@ -727,7 +727,7 @@
   }
  },
  {
-  "label": "IO (8469725#8)",
+  "label": "IO (1000002#8)",
   "widget": "TemperatureSensor",
   "ui_class": "TemperatureSensor",
   "controllable_name": "io:AtlanticPassAPCZoneTemperatureSensor",

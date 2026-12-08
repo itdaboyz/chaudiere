@@ -39,6 +39,9 @@ raccourci (icône dans un carré, floue au lancement).
 
 Les données (base SQLite, clé des notifications) sont dans `$USERDIR/chaudiere`.
 
+Au premier démarrage, le planning et la référence de la carte « Économies » sont repris du programme horaire n°1
+de la chaudière (réglages `week` et `baseline_week` en base). Le code ne contient qu'un planning générique de secours.
+
 ## Simulation d'abord
 
 Par défaut (`DRY_RUN=true`) rien n'est envoyé à la chaudière : chaque commande est seulement notée dans le journal avec la mention « Simulation ».

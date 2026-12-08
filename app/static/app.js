@@ -401,7 +401,7 @@ function savingsCard() {
     ${heatRow}${dhwRow}
     <div class="small muted" style="line-height:1.45">${V.winter_eur != null ? `À ce rythme : <b style="color:var(--text)">~${num(V.winter_eur, 0)} € sur l'hiver</b>. ` : "Estimation affinée après 3 jours. "}Chauffage comparé à ton ancien programme Cozytouch à la même météo ; eau chaude comparée aux 14 jours avant son planning.</div>
     <details><summary class="small" style="color:var(--accent);text-decoration:underline;cursor:pointer;min-height:32px;display:flex;align-items:center;list-style:none">Comment c'est calculé</summary>
-    <p class="small muted" style="line-height:1.5;margin:4px 0 0">Chauffage : chaque heure, l'écart entre la consigne visée et la température dehors (degrés-heures) est comparé à celui qu'aurait donné l'ancien programme (06:15–08:30 et 17:45–24:00 en semaine, 20°/18°). Le rapport kWh mesurés / degrés-heures de ta maison convertit la différence en kWh. Les heures d'absence et de mode été sont exclues.<br>Eau chaude : moyenne des kWh par jour sur les 14 jours complets avant le planning, comparée à chaque jour complet après.</p></details>
+    <p class="small muted" style="line-height:1.5;margin:4px 0 0">Chauffage : chaque heure, l'écart entre la consigne visée et la température dehors (degrés-heures) est comparé à celui qu'aurait donné l'ancien programme de la chaudière (relu au premier démarrage, 20°/18°). Le rapport kWh mesurés / degrés-heures de ta maison convertit la différence en kWh. Les heures d'absence et de mode été sont exclues.<br>Eau chaude : moyenne des kWh par jour sur les 14 jours complets avant le planning, comparée à chaque jour complet après.</p></details>
   </div>`;
 }
 

@@ -23,8 +23,9 @@ COUNTERS = {"counter_total": "total", "counter_heating": "heating", "counter_dhw
 DEFAULT_SEASON = {"mode": "winter", "summer_above": 18.0, "winter_below": 15.0}
 # Eau chaude : températures confort/éco et comportement la nuit (comfort | eco | off).
 DEFAULT_DHW = {"comfort": 55, "eco": 45, "night": "comfort", "from": "23:00", "to": "06:00"}
-# Ancien programme Cozytouch (relu sur la chaudière le 7/12), référence pour les économies.
-BASELINE = {"presets": P.DEFAULT_PRESETS, "week": P.DEFAULT_WEEK}
+# Référence pour les économies : l'ancien programme de la chaudière, relu au premier démarrage
+# (réglage baseline_week), avec les consignes confort/éco par défaut.
+BASELINE_PRESETS = P.DEFAULT_PRESETS
 
 
 class Controller:
@@ -222,11 +223,42 @@ class Controller:
         return round((float(cur) - before[-1]) / span, 2)
 
     # ------------------------------------------------------------- planning
+    def _adopt_boiler_program(self) -> None:
+        """Premier démarrage : reprend le programme horaire n°1 de la chaudière comme planning et comme
+        référence des économies, au lieu d'un planning générique. Ne fait rien une fois enregistré."""
+        if self.setting("week") is not None and self.setting("baseline_week") is not None:
+            return
+        ids = {p["id"] for p in self.presets}
+        week = P.week_from_program(self.boiler.state("boiler", "core:TimeProgram1State")) if {"confort", "eco"} <= ids else None
+        if week is not None:
+            try:
+                week = P.Plan(self.presets, week).week
+            except P.PlanningError:
+                week = None
+        if self.setting("week") is None:
+            self.db.set_setting("week", week or P.DEFAULT_WEEK)
+            self.db.log("info", "planning", "Planning initial repris du programme de la chaudière" if week
+                        else "Programme de la chaudière illisible : planning générique utilisé")
+            fresh = True
+        else:
+            fresh = False
+        if self.setting("baseline_week") is None:
+            # Le programme n°1 n'est l'ancien programme que si l'appli ne l'a jamais réécrit.
+            rewritten = self.db.query("SELECT 1 FROM commands WHERE commands LIKE '%setTimeProgramById%' "
+                                      "AND status IN ('sent', 'completed') LIMIT 1")
+            if week and (fresh or not rewritten):
+                self.db.set_setting("baseline_week", week)
+            else:
+                self.db.set_setting("baseline_week", self.week)
+                self.db.log("warning", "planning", "Ancien programme de la chaudière inconnu : les économies "
+                            "sont calculées par rapport au planning actuel (réglage baseline_week)")
+
     async def reconcile(self, force: bool = False) -> None:
         """Compare l'état voulu et l'état relu, et n'envoie que ce qui diffère."""
         b = self.boiler
         if not {"zone", "boiler"} <= set(b.devices):
             return
+        self._adopt_boiler_program()
         now = P.now_local()
         absence = self.absence()
         await self._absence_housekeeping(absence)
@@ -579,7 +611,7 @@ class Controller:
             tz_hours.setdefault(r["ts"] // 3600 * 3600, []).append(r["target"])
         weather = {r["ts"]: r["temp"] for r in self.db.query("SELECT ts, temp FROM weather WHERE ts >= ?", (first - 3600,))}
         hours = [(P.ts_local(h), sum(v) / len(v), weather[h]) for h, v in sorted(tz_hours.items()) if h in weather]
-        base = P.Plan(BASELINE["presets"], BASELINE["week"])
+        base = P.Plan(BASELINE_PRESETS, self.setting("baseline_week") or P.DEFAULT_WEEK)
         days = max(1, (time.time() - first) / 86400)
         conso = self.consumption(int(days) + 2)
         covered = {h.strftime("%Y-%m-%d") for h, _, _ in hours}
