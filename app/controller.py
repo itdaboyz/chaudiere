@@ -11,7 +11,6 @@ from typing import Any
 import httpx
 
 from . import planner as P
-from . import savings as SV
 from .boiler import Boiler
 from .db import DB
 from .notify import Notifier
@@ -23,9 +22,6 @@ COUNTERS = {"counter_total": "total", "counter_heating": "heating", "counter_dhw
 DEFAULT_SEASON = {"mode": "winter", "summer_above": 18.0, "winter_below": 15.0}
 # Eau chaude : températures confort/éco et comportement la nuit (comfort | eco | off).
 DEFAULT_DHW = {"comfort": 55, "eco": 45, "night": "comfort", "from": "23:00", "to": "06:00"}
-# Référence pour les économies : l'ancien programme de la chaudière, relu au premier démarrage
-# (réglage baseline_week), avec les consignes confort/éco par défaut.
-BASELINE_PRESETS = P.DEFAULT_PRESETS
 
 
 class Controller:
@@ -224,9 +220,9 @@ class Controller:
 
     # ------------------------------------------------------------- planning
     def _adopt_boiler_program(self) -> None:
-        """Premier démarrage : reprend le programme horaire n°1 de la chaudière comme planning et comme
-        référence des économies, au lieu d'un planning générique. Ne fait rien une fois enregistré."""
-        if self.setting("week") is not None and self.setting("baseline_week") is not None:
+        """Premier démarrage : reprend le programme horaire n°1 de la chaudière comme planning,
+        au lieu d'un planning générique. Ne fait rien une fois enregistré."""
+        if self.setting("week") is not None:
             return
         ids = {p["id"] for p in self.presets}
         week = P.week_from_program(self.boiler.state("boiler", "core:TimeProgram1State")) if {"confort", "eco"} <= ids else None
@@ -235,23 +231,9 @@ class Controller:
                 week = P.Plan(self.presets, week).week
             except P.PlanningError:
                 week = None
-        if self.setting("week") is None:
-            self.db.set_setting("week", week or P.DEFAULT_WEEK)
-            self.db.log("info", "planning", "Planning initial repris du programme de la chaudière" if week
-                        else "Programme de la chaudière illisible : planning générique utilisé")
-            fresh = True
-        else:
-            fresh = False
-        if self.setting("baseline_week") is None:
-            # Le programme n°1 n'est l'ancien programme que si l'appli ne l'a jamais réécrit.
-            rewritten = self.db.query("SELECT 1 FROM commands WHERE commands LIKE '%setTimeProgramById%' "
-                                      "AND status IN ('sent', 'completed') LIMIT 1")
-            if week and (fresh or not rewritten):
-                self.db.set_setting("baseline_week", week)
-            else:
-                self.db.set_setting("baseline_week", self.week)
-                self.db.log("warning", "planning", "Ancien programme de la chaudière inconnu : les économies "
-                            "sont calculées par rapport au planning actuel (réglage baseline_week)")
+        self.db.set_setting("week", week or P.DEFAULT_WEEK)
+        self.db.log("info", "planning", "Planning initial repris du programme de la chaudière" if week
+                    else "Programme de la chaudière illisible : planning générique utilisé")
 
     async def reconcile(self, force: bool = False) -> None:
         """Compare l'état voulu et l'état relu, et n'envoie que ce qui diffère."""
@@ -412,8 +394,6 @@ class Controller:
             raise ValueError("Valeur invalide pour la nuit")
         P.hm(d["from"]), P.hm(d["to"])
         self.db.set_setting("dhw_plan", d)
-        if d["night"] != "comfort" and not self.setting("dhw_plan_since"):
-            self.db.set_setting("dhw_plan_since", time.time())
         self.db.log("info", "planning", f"Eau chaude : confort {d['comfort']} °C, éco {d['eco']} °C, nuit "
                     + {"comfort": "confort", "eco": "en éco", "off": "coupée"}[d["night"]] + f" de {d['from']} à {d['to']}")
         self.kick()
@@ -595,33 +575,3 @@ class Controller:
                 if day >= since.strftime("%Y-%m-%d"):
                     out.setdefault(day, {})[name] = round(kwh, 2)
         return dict(sorted(out.items()))
-
-    # ------------------------------------------------------------ économies
-    def savings(self) -> dict:
-        price = float(self.setting("gas_price", 0.10))
-        first = self.db.query("SELECT MIN(ts) AS t FROM targets")[0]["t"]
-        out: dict[str, Any] = {"since": first, "price": price}
-        if first is None:
-            return {**out, "heating": None, "dhw": {"status": "off"}}
-        # Heures complètes depuis le premier relevé, hors absence et mode été (pas d'économie revendiquée).
-        tz_hours: dict[float, list[float]] = {}
-        for r in self.db.query("SELECT ts, target, kind FROM targets WHERE ts >= ?", (first,)):
-            if r["kind"] in ("absence", "summer") or r["target"] is None:
-                continue
-            tz_hours.setdefault(r["ts"] // 3600 * 3600, []).append(r["target"])
-        weather = {r["ts"]: r["temp"] for r in self.db.query("SELECT ts, temp FROM weather WHERE ts >= ?", (first - 3600,))}
-        hours = [(P.ts_local(h), sum(v) / len(v), weather[h]) for h, v in sorted(tz_hours.items()) if h in weather]
-        base = P.Plan(BASELINE_PRESETS, self.setting("baseline_week") or P.DEFAULT_WEEK)
-        days = max(1, (time.time() - first) / 86400)
-        conso = self.consumption(int(days) + 2)
-        covered = {h.strftime("%Y-%m-%d") for h, _, _ in hours}
-        heat_kwh = sum(v.get("heating", 0.0) for d, v in conso.items() if d in covered)
-        heating = SV.heating_savings(hours, lambda dt: base.slot_at(dt)[0].preset["temp"], heat_kwh) if heat_kwh > 0 else None
-        since = self.setting("dhw_plan_since")
-        dhw = SV.dhw_savings({d: v.get("dhw", 0.0) for d, v in self.consumption(int(days) + 20).items()},
-                             P.ts_local(since) if since else None, P.now_local().strftime("%Y-%m-%d"))
-        total = (heating["kwh"] if heating else 0.0) + (dhw.get("kwh", 0.0) if dhw.get("status") == "ok" else 0.0)
-        out.update(heating=heating, dhw=dhw, kwh=round(total, 1), eur=round(total * price, 2),
-                   winter_eur=round(total / days * SV.WINTER_DAYS * price) if days >= 3 else None,
-                   days=round(days, 1))
-        return out
