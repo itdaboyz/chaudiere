@@ -23,6 +23,8 @@ class Config:
     fake: bool = _bool("FAKE_BOILER", False)
     # En-tête posé par Authelia derrière Traefik.
     user_header: str = os.environ.get("USER_HEADER", "Remote-User")
+    # Lecture seule de l'API Magellan (température de l'eau, brûleur). false pour la désactiver.
+    magellan: bool = _bool("MAGELLAN", True)
     poll_seconds: float = float(os.environ.get("EVENT_POLL_SECONDS", "5"))
 
 

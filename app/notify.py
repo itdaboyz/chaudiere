@@ -20,6 +20,7 @@ ALERT_SETTINGS = {
     "command": "notify_command",
     "cold_room": "notify_cold_room",
     "thermostat": "notify_thermostat",
+    "short_cycle": "notify_short_cycle",
     "test": None,
 }
 DEFAULTS = {
@@ -28,6 +29,7 @@ DEFAULTS = {
     "notify_command": True,
     "notify_cold_room": False,
     "notify_thermostat": True,
+    "notify_short_cycle": True,
 }
 
 

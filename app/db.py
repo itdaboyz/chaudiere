@@ -59,6 +59,22 @@ CREATE TABLE IF NOT EXISTS targets (
 );
 CREATE INDEX IF NOT EXISTS targets_ts ON targets(ts);
 
+-- API Magellan : températures de l'eau de chauffage (ts = date de mise à jour côté Atlantic).
+CREATE TABLE IF NOT EXISTS water (
+    ts REAL PRIMARY KEY,
+    flow REAL,                    -- départ (°C)
+    ret REAL,                     -- retour (°C)
+    flow_request REAL             -- consigne de départ demandée (°C)
+);
+
+-- API Magellan : compteurs de démarrages du brûleur (starts_heating | starts_dhw).
+CREATE TABLE IF NOT EXISTS burner (
+    ts REAL NOT NULL,
+    kind TEXT NOT NULL,
+    starts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS burner_ts ON burner(kind, ts);
+
 CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint TEXT PRIMARY KEY,
     data TEXT NOT NULL,

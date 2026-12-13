@@ -34,6 +34,7 @@ class Controller:
         self._kick = asyncio.Event()
         self._mode_warned = False
         self._off_low_since: float | None = None
+        self.magellan = None  # lecture Magellan (température de l'eau, libellés des défauts), si active
         self.room_hist: list[tuple[float, float]] = []  # (ts, °C) de la sonde, 3 dernières heures
         boiler.on(self._on_event)
 
@@ -161,8 +162,10 @@ class Controller:
         if kind == "states" and data["role"] == "boiler" and "core:ErrorCodeState" in data["changed"]:
             old, new = data["changed"]["core:ErrorCodeState"]
             if new not in (0, "0", None):
-                self.db.log("error", "boiler", f"Défaut chaudière, code {new}", {"code": new})
-                self.notifier.send("boiler_error", "Défaut chaudière", f"Code {new}. Ouvre l'appli pour le détail.", "/#/diagnostic")
+                label = self.magellan.fault_label(new) if self.magellan else None
+                self.db.log("error", "boiler", f"Défaut chaudière, code {new}" + (f" : {label}" if label else ""), {"code": new})
+                self.notifier.send("boiler_error", "Défaut chaudière",
+                                   f"Code {new}" + (f" : {label}." if label else ". Ouvre l'appli pour le détail."), "/#/diagnostic")
             elif old not in (0, "0", None):
                 self.db.log("info", "boiler", f"Défaut {old} disparu")
         if kind == "states" and data["role"] == "sensor":

@@ -445,6 +445,30 @@ function deviceCard(title, role, rows) {
     ${rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`).join("")}</div>`;
 }
 
+// Lecture Magellan : eau de chauffage et brûleur (mise à jour par Atlantic environ toutes les 30 min).
+function waterCard(w) {
+  if (!w) return "";
+  if (!w.available) return `<div class="card" style="gap:4px"><b style="font-size:15px">Eau de chauffage</b><span class="small muted">${w.error ? "Lecture impossible : " + esc(w.error) : "Première lecture en cours…"}</span></div>`;
+  const age = w.water_ts ? Date.now() / 1000 - w.water_ts : null;
+  const limit = S.settings?.short_cycle_per_hour ?? 6;
+  const r = w.rate_heating;
+  const rateTxt = r ? `<span style="color:${r.per_hour > limit ? "var(--red)" : "inherit"}">${num(r.per_hour)} /h · ~${num(r.per_day, 0)} /jour</span>` : `<span class="muted" style="font-weight:400">en attente de relevés</span>`;
+  const rows = [
+    ["Départ · retour", `${deg(w.flow)} · ${deg(w.return)}`],
+    ["Écart départ / retour", w.delta != null ? `${num(w.delta)}°` : "—"],
+    ["Consigne de départ demandée", deg(w.flow_request)],
+    ["Consigne d'ambiance appliquée", deg(w.control_setpoint)],
+    ["Démarrages brûleur (chauffage)", rateTxt],
+    ["Démarrages cumulés (chauff. · ECS)", `${num(w.starts_heating, 0)} · ${num(w.starts_dhw, 0)}`],
+    ["Signaux de flamme trop faible", w.flame_too_low === 0 ? "0 (aucun)" : `<span style="color:var(--amber-text)">${num(w.flame_too_low, 0)}</span>`],
+  ];
+  if (w.pressure != null) rows.push(["Pression", `${num(w.pressure)} bar`]);
+  return `<div class="card" style="gap:0;padding:10px 16px">
+    <div class="row" style="padding-bottom:4px"><b style="font-size:15px">Eau de chauffage</b><span class="small muted">${age != null ? "relevé il y a " + ago(age) : ""}</span></div>
+    ${rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`).join("")}
+    <span class="small muted" style="padding-top:6px">Atlantic ne met ces valeurs à jour qu'environ toutes les 30 min.</span></div>`;
+}
+
 function viewDiag() {
   const st = S.status;
   const c = st.connection;
@@ -475,11 +499,12 @@ function viewDiag() {
     ["Changement au thermostat", st.thermostat_override ? `<span style="color:var(--violet)">${deg(z.derogated_target)}${st.thermostat_override.until ? ` · jusqu'à ${hm(st.thermostat_override.until * 1000)}` : ""}</span>` : "aucun"],
   ])}
   ${deviceCard("Chaudière", "boiler", [
-    ["Code erreur", st.boiler.error_code == 0 ? "0 (aucun)" : `<span style="color:var(--red)">${esc(st.boiler.error_code)}</span>`],
+    ["Code erreur", st.boiler.error_code == 0 ? "0 (aucun)" : `<span style="color:var(--red)">${esc(st.boiler.error_code)}${st.boiler.error_label ? " · " + esc(st.boiler.error_label) : ""}</span>`],
     ["Fonctionnement", { heating: "chauffage", stop: "arrêt", dhw: "eau chaude seule" }[st.boiler.operating_mode] || esc(st.boiler.operating_mode)],
     ["Demande de chauffe", z.heating_on ? "oui" : st.season?.summer ? "non (mode été)" : "non"],
     ["Signal radio", `${esc(st.boiler.rssi_level)} (${num(st.boiler.rssi, 0)})`],
   ])}
+  ${waterCard(st.water)}
   ${deviceCard("Eau chaude", "dhw", [
     ["Cible", `${num(st.dhw.target, 0)}° · ${esc(st.dhw.mode)}`],
     ["Confort / éco", `${num(st.dhw.comfort, 0)}° / ${num(st.dhw.eco, 0)}°`],
@@ -561,6 +586,7 @@ function viewSettings() {
     ${item("wifi", "red", "Box ou cloud hors ligne", "", sw("notify_gateway", s.notify_gateway, "Box ou cloud hors ligne"))}
     ${item("bell", "red", "Commande refusée", "", sw("notify_command", s.notify_command, "Commande refusée"))}
     ${item("temp", "red", "Pièce trop froide", "sous 16 °C", sw("notify_cold_room", s.notify_cold_room, "Pièce trop froide"))}
+    ${item("flame", "red", "Cycles courts du brûleur", `au-delà de <label class="numwrap" style="min-height:28px;padding:0 8px"><input style="width:2.2ch" inputmode="numeric" aria-label="Démarrages par heure" data-num="short_cycle_per_hour" value="${s.short_cycle_per_hour}"><span>/h</span></label>`, sw("notify_short_cycle", s.notify_short_cycle, "Cycles courts du brûleur"))}
   </div>
   <div class="row" style="padding:0 4px"><span class="small muted">${pushOn ? "Notifications activées sur cet appareil" : S.pushState === "denied" ? "Notifications bloquées par le navigateur" : "Notifications non activées sur cet appareil"}</span>
     ${pushOn ? `<button class="pill sm" data-act="push-test">Tester</button>` : `<button class="pill sm primary" data-act="push-on">Activer</button>`}</div>
@@ -575,7 +601,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`)}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.7.4</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.8.0</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
