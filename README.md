@@ -21,7 +21,6 @@ Un serveur FastAPI tourne en continu (planning, relectures, alertes) et sert une
 **Suivi**
 - Accueil : température de la pièce colorée selon l'écart à la consigne, tendance, badge « En chauffe » déduit.
 - Consommation de gaz (total, chauffage, eau chaude) et coût selon le prix du kWh.
-- Carte « Économies » : chauffage par la méthode des degrés-heures comparée à l'ancien programme de la chaudière, eau chaude par comparaison avant/après sur 14 jours.
 - Diagnostic : fiche chaudière, connexion de la box, relecture forcée des états, journal de toutes les commandes et de chaque passage on/off de la zone.
 - Notifications push (Web Push) : défaut chaudière, box déconnectée, commande refusée, pièce trop froide, changement au thermostat. Chaque alerte se coupe dans Réglages.
 
@@ -36,7 +35,6 @@ app/
   planner.py     planning, consignes, conversion vers le programme horaire de la chaudière
   boiler.py      état de la chaudière, envoi des commandes, mode simulation
   backend.py     accès au cloud Overkiz, réel ou faux client rejouant un inventaire
-  savings.py     estimation des économies
   notify.py      Web Push (clés VAPID générées au premier démarrage)
   db.py          SQLite : réglages, journal, relevés
   static/        PWA (index.html, app.js, sw.js, manifeste, icônes)
@@ -68,8 +66,7 @@ raccourci (icône dans un carré, floue au lancement).
 
 Les données (base SQLite, clés des notifications) sont dans le volume monté sur `/data`.
 
-Au premier démarrage, le planning et la référence de la carte « Économies » sont repris du programme horaire n°1
-de la chaudière (réglages `week` et `baseline_week` en base). Le code ne contient qu'un planning générique de secours.
+Au premier démarrage, le planning est repris du programme horaire n°1 de la chaudière (réglage `week` en base). Le code ne contient qu'un planning générique de secours.
 
 ## Simulation d'abord
 

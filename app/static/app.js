@@ -121,10 +121,7 @@ async function refresh() {
     if (route === "planning" || !S.planning) S.planning = await api("/api/planning");
     if (route === "reglages" || !S.settings) S.settings = await api("/api/settings");
     if (route === "journal") S.journal = await api("/api/journal?limit=300" + (S.jfilter ? `&${S.jfilter}` : ""));
-    if (route === "conso") {
-      S.conso = await api(`/api/consumption?days=${S.consoMode === "year" ? 365 : 45}`);
-      S.savings = await api("/api/savings");
-    }
+    if (route === "conso") S.conso = await api(`/api/consumption?days=${S.consoMode === "year" ? 365 : 45}`);
   } catch (e) {
     S.error = S.error || e.message;
   }
@@ -381,30 +378,6 @@ async function savePlanning(presets, week, msg = "Planning enregistré") {
 }
 
 // ------------------------------------------------------------------ conso
-function savingsCard() {
-  const V = S.savings;
-  if (!V || !V.since) return "";
-  const h = V.heating, d = V.dhw || {};
-  const sign = (k) => (k > 0 ? "−" : k < 0 ? "+" : "") + num(Math.abs(k), 0);
-  const row = (color, title, sub, right) => `<div class="kv" style="min-height:48px"><span style="display:flex;align-items:center;gap:10px"><i style="width:10px;height:10px;border-radius:3px;background:${color};display:inline-block"></i><span style="display:flex;flex-direction:column"><span style="color:var(--text);font-size:14px">${title}</span><span class="small muted">${sub}</span></span></span>${right}</div>`;
-  const val = (kwh, pct) => `<span style="text-align:right"><b style="color:${kwh >= 0 ? "var(--green)" : "var(--red-text)"}">${sign(kwh)} kWh</b><br><span class="small muted">${pct > 0 ? "−" : "+"}${num(Math.abs(pct), 0)} %</span></span>`;
-  const heatRow = h ? row("var(--accent)", "Chauffage", "plages plus précises", val(h.kwh, h.pct))
-    : row("var(--accent)", "Chauffage", "en attente de la météo et d'un jour de relevés", `<span class="small muted">—</span>`);
-  const dhwRow = d.status === "ok" ? row("var(--blue)", "Eau chaude", `${S.status.dhw_plan?.night === "off" ? "coupée" : "éco"} la nuit`, val(d.kwh, d.pct))
-    : d.status === "reference" ? row("var(--blue)", "Eau chaude", `référence en cours : ${d.ref_days}/14 jours`, `<span class="small muted">—</span>`)
-    : d.status === "waiting" ? row("var(--blue)", "Eau chaude", "premier jour complet demain", `<span class="small muted">—</span>`)
-    : row("var(--blue)", "Eau chaude", "active un planning la nuit pour mesurer", `<span class="small muted">—</span>`);
-  const total = V.kwh || 0;
-  return `<div class="card" style="gap:8px">
-    <div class="row" style="align-items:baseline"><b style="font-size:14px">Économies grâce à l'appli</b><span class="small muted">depuis le ${dayName(V.since * 1000, { day: "numeric", month: "short" })}</span></div>
-    <div class="row" style="justify-content:flex-start;align-items:baseline;gap:12px"><span style="font-size:32px;font-weight:700;letter-spacing:-1px;color:${total >= 0 ? "var(--green)" : "var(--red-text)"}">${total >= 0 ? "−" : "+"}${num(Math.abs(V.eur), 2)} €</span><span class="muted">${num(Math.abs(total), 0)} kWh ${total >= 0 ? "évités" : "en plus"}</span></div>
-    ${heatRow}${dhwRow}
-    <div class="small muted" style="line-height:1.45">${V.winter_eur != null ? `À ce rythme : <b style="color:var(--text)">~${num(V.winter_eur, 0)} € sur l'hiver</b>. ` : "Estimation affinée après 3 jours. "}Chauffage comparé à ton ancien programme Cozytouch à la même météo ; eau chaude comparée aux 14 jours avant son planning.</div>
-    <details><summary class="small" style="color:var(--accent);text-decoration:underline;cursor:pointer;min-height:32px;display:flex;align-items:center;list-style:none">Comment c'est calculé</summary>
-    <p class="small muted" style="line-height:1.5;margin:4px 0 0">Chauffage : chaque heure, l'écart entre la consigne visée et la température dehors (degrés-heures) est comparé à celui qu'aurait donné l'ancien programme de la chaudière (relu au premier démarrage, 20°/18°). Le rapport kWh mesurés / degrés-heures de ta maison convertit la différence en kWh. Les heures d'absence et de mode été sont exclues.<br>Eau chaude : moyenne des kWh par jour sur les 14 jours complets avant le planning, comparée à chaque jour complet après.</p></details>
-  </div>`;
-}
-
 function viewConso() {
   const C = S.conso;
   const st = S.status;
@@ -452,7 +425,6 @@ function viewConso() {
     </div>
     <div class="ticks"><span>${labels[0] || ""}</span><span>${labels[1] || ""}</span></div>
   </div>
-  ${savingsCard()}
   <div class="banner info">Calculé à partir des 3 compteurs de gaz de la chaudière (total, chauffage, eau chaude), relevés par le serveur. Estimation de la chaudière, pas la facture.</div>`;
 }
 

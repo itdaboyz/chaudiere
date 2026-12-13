@@ -31,7 +31,6 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "override_policy": "until_slot",
     "absence_preheat_h": 3,
     "live_mode": None,  # None = suivre DRY_RUN ; True = envoi réel ; False = simulation
-    "baseline_week": None,  # ancien programme, référence des économies (repris au premier démarrage)
     **NOTIFY_DEFAULTS,
 }
 
@@ -391,11 +390,6 @@ async def geocode(q: str) -> list[dict]:
              "lat": round(g["latitude"], 3), "lon": round(g["longitude"], 3)} for g in r.json().get("results", [])]
 
 
-@app.get("/api/savings")
-def savings() -> dict:
-    return S.ctl.savings()
-
-
 @app.post("/api/resend")
 async def resend() -> dict:
     await S.ctl.reconcile(force=True)
@@ -422,8 +416,6 @@ def put_settings(body: dict = Body(...)) -> dict:
             raise ValueError(f"Réglage inconnu : {k}")
         if k == "override_policy" and v not in ("until_slot", "2h", "ignore"):
             raise ValueError("Valeur invalide")
-        if k == "baseline_week" and v is not None:
-            v = P.Plan(S.ctl.baseline_presets(), v).week  # lève PlanningError si invalide
         S.db.set_setting(k, v)
         if k == "live_mode":
             S.boiler.dry_run = CONFIG.dry_run if v is None else not v

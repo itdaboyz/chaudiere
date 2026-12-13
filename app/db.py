@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT NOT NULL
 );
 
--- Météo horaire (Open-Meteo), pour l'adaptation au froid, le mode été et le calcul des économies.
+-- Météo horaire (Open-Meteo), pour l'adaptation au froid et le mode été.
 CREATE TABLE IF NOT EXISTS weather (
     ts REAL PRIMARY KEY,          -- début de l'heure
     temp REAL NOT NULL
