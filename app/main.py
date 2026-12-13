@@ -423,7 +423,7 @@ def put_settings(body: dict = Body(...)) -> dict:
         if k == "override_policy" and v not in ("until_slot", "2h", "ignore"):
             raise ValueError("Valeur invalide")
         if k == "baseline_week" and v is not None:
-            v = P.Plan(P.DEFAULT_PRESETS, v).week  # lève PlanningError si invalide
+            v = P.Plan(S.ctl.baseline_presets(), v).week  # lève PlanningError si invalide
         S.db.set_setting(k, v)
         if k == "live_mode":
             S.boiler.dry_run = CONFIG.dry_run if v is None else not v

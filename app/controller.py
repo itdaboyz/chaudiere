@@ -250,6 +250,7 @@ class Controller:
                 self.db.set_setting("baseline_week", week)
             else:
                 self.db.set_setting("baseline_week", self.week)
+                self.db.set_setting("baseline_presets", self.presets)
                 self.db.log("warning", "planning", "Ancien programme de la chaudière inconnu : les économies "
                             "sont calculées par rapport au planning actuel (réglage baseline_week)")
 
@@ -597,6 +598,19 @@ class Controller:
         return dict(sorted(out.items()))
 
     # ------------------------------------------------------------ économies
+    def baseline_presets(self) -> list[dict]:
+        """Consignes utilisables par la référence : confort/éco par défaut, plus celles figées avec elle
+        (ou, à défaut, les consignes actuelles) quand la référence est un planning de l'appli."""
+        extra = self.setting("baseline_presets") or self.presets
+        ids = {p["id"] for p in BASELINE_PRESETS}
+        return BASELINE_PRESETS + [p for p in extra if p.get("id") not in ids]
+
+    def baseline_plan(self) -> P.Plan:
+        try:
+            return P.Plan(self.baseline_presets(), self.setting("baseline_week") or P.DEFAULT_WEEK)
+        except P.PlanningError:  # consigne supprimée depuis : planning générique plutôt qu'une erreur
+            return P.Plan(BASELINE_PRESETS, P.DEFAULT_WEEK)
+
     def savings(self) -> dict:
         price = float(self.setting("gas_price", 0.10))
         first = self.db.query("SELECT MIN(ts) AS t FROM targets")[0]["t"]
@@ -611,7 +625,7 @@ class Controller:
             tz_hours.setdefault(r["ts"] // 3600 * 3600, []).append(r["target"])
         weather = {r["ts"]: r["temp"] for r in self.db.query("SELECT ts, temp FROM weather WHERE ts >= ?", (first - 3600,))}
         hours = [(P.ts_local(h), sum(v) / len(v), weather[h]) for h, v in sorted(tz_hours.items()) if h in weather]
-        base = P.Plan(BASELINE_PRESETS, self.setting("baseline_week") or P.DEFAULT_WEEK)
+        base = self.baseline_plan()
         days = max(1, (time.time() - first) / 86400)
         conso = self.consumption(int(days) + 2)
         covered = {h.strftime("%Y-%m-%d") for h, _, _ in hours}
