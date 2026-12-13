@@ -21,8 +21,10 @@ Un serveur FastAPI tourne en continu (planning, relectures, alertes) et sert une
 **Suivi**
 - Accueil : température de la pièce colorée selon l'écart à la consigne, tendance, badge « En chauffe » déduit.
 - Consommation de gaz (total, chauffage, eau chaude) et coût selon le prix du kWh.
+- Eau de chauffage (lecture seule de l'API Atlantic « Magellan », celle de l'appli Cozytouch actuelle) : températures de départ, de retour et du corps de chauffe, consigne de départ demandée, consigne d'ambiance appliquée, démarrages du brûleur, signaux de flamme trop faible, libellé Atlantic des codes défaut. Atlantic ne rafraîchit ces valeurs qu'environ toutes les 30 min.
+- Alerte cycles courts : démarrages du brûleur en chauffage par heure, en moyenne sur 24 h, au-delà d'un seuil réglable.
 - Diagnostic : fiche chaudière, connexion de la box, relecture forcée des états, journal de toutes les commandes et de chaque passage on/off de la zone.
-- Notifications push (Web Push) : défaut chaudière, box déconnectée, commande refusée, pièce trop froide, changement au thermostat. Chaque alerte se coupe dans Réglages.
+- Notifications push (Web Push) : défaut chaudière, box déconnectée, commande refusée, pièce trop froide, changement au thermostat, cycles courts du brûleur. Chaque alerte se coupe dans Réglages.
 
 ## Architecture
 
@@ -33,6 +35,7 @@ app/
   main.py        API HTTP, en-têtes de sécurité, anti-CSRF
   controller.py  boucles de fond : planning, saison, eau chaude, absence, météo, relevés
   planner.py     planning, consignes, conversion vers le programme horaire de la chaudière
+  magellan.py    lecture seule de l'API Magellan (eau de chauffage, brûleur, libellés des défauts)
   boiler.py      état de la chaudière, envoi des commandes, mode simulation
   backend.py     accès au cloud Overkiz, réel ou faux client rejouant un inventaire
   notify.py      Web Push (clés VAPID générées au premier démarrage)
@@ -112,6 +115,7 @@ FAKE_BOILER=1 DATA_DIR=./data .venv/bin/uvicorn app.main:app --reload
 | `USER_HEADER` | `Remote-User` | en-tête de l'utilisateur posé par le proxy d'authentification |
 | `VAPID_SUBJECT` | `mailto:chaudiere@example.org` | contact exigé par les services de push |
 | `EVENT_POLL_SECONDS` | `5` | intervalle de lecture des événements Overkiz |
+| `MAGELLAN` | `true` | lecture de l'API Magellan avec le même compte (`false` pour la couper) |
 | `FAKE_BOILER` | `false` | faux client pour le développement |
 | `TZ` | | fuseau horaire du planning |
 

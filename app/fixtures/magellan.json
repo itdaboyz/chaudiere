@@ -1,0 +1,30 @@
+[
+  {
+    "id": 1,
+    "name": "exemple",
+    "devices": [
+      {
+        "deviceId": 1,
+        "name": "Naema Duo 30",
+        "modelId": 6,
+        "productId": 1,
+        "modelFamily": "Boiler",
+        "isAvailable": true,
+        "capabilities": [
+          {"capabilityId": 6, "modificationDate": 0, "value": "0"},
+          {"capabilityId": 17, "modificationDate": 0, "value": "19.5"},
+          {"capabilityId": 19, "modificationDate": 0, "value": "45.0"},
+          {"capabilityId": 89, "modificationDate": 0, "value": "10000"},
+          {"capabilityId": 90, "modificationDate": 0, "value": "8000"},
+          {"capabilityId": 92, "modificationDate": 0, "value": "0"},
+          {"capabilityId": 100, "modificationDate": 0, "value": "1.5"},
+          {"capabilityId": 109, "modificationDate": 0, "value": "55.0"},
+          {"capabilityId": 110, "modificationDate": 0, "value": "60.0"},
+          {"capabilityId": 116, "modificationDate": 0, "value": "45.0"},
+          {"capabilityId": 117, "modificationDate": 0, "value": "19.8"},
+          {"capabilityId": 169, "modificationDate": 0, "value": "70.0"}
+        ]
+      }
+    ]
+  }
+]

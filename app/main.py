@@ -19,6 +19,7 @@ from .boiler import Boiler
 from .config import CONFIG
 from .controller import Controller
 from .db import DB
+from .magellan import Magellan
 from .notify import DEFAULTS as NOTIFY_DEFAULTS
 from .notify import Notifier
 
@@ -30,6 +31,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "stale_minutes": 15,
     "override_policy": "until_slot",
     "absence_preheat_h": 3,
+    "short_cycle_per_hour": 6,  # alerte cycles courts au-delà (démarrages du brûleur par heure, moyenne 24 h)
     "live_mode": None,  # None = suivre DRY_RUN ; True = envoi réel ; False = simulation
     **NOTIFY_DEFAULTS,
 }
@@ -40,6 +42,7 @@ class App:
     boiler: Boiler
     ctl: Controller
     notifier: Notifier
+    magellan: Magellan | None = None
 
 
 S = App()
@@ -59,10 +62,18 @@ async def lifespan(_: FastAPI):
                       poll_seconds=CONFIG.poll_seconds)
     S.notifier = Notifier(S.db, CONFIG.data_dir)
     S.ctl = Controller(S.boiler, S.db, S.notifier)
+    if CONFIG.magellan:
+        S.magellan = Magellan(CONFIG.cozy_user, CONFIG.cozy_pass, S.db, S.notifier,
+                              fake_file=Path(__file__).parent / "fixtures" / "magellan.json" if CONFIG.fake else None)
+        S.ctl.magellan = S.magellan
     S.db.log("info", "system", "Démarrage du serveur" + (" (simulation)" if S.boiler.dry_run else ""))
     S.boiler.start()
     S.ctl.start()
+    if S.magellan:
+        S.magellan.start()
     yield
+    if S.magellan:
+        await S.magellan.stop()
     await S.ctl.stop()
     await S.boiler.stop()
 
@@ -213,8 +224,10 @@ def status(request: Request) -> dict:
             "derogated_target": _round(b.state("zone", "core:DerogatedTargetTemperatureState")),
             "heating_on": (lambda v: None if v is None else v == "on")(b.state("zone", "core:HeatingOnOffState")),
         },
+        "water": S.magellan.status() if S.magellan else None,
         "boiler": {
             "error_code": b.state("boiler", "core:ErrorCodeState"),
+            "error_label": S.magellan.fault_label(b.state("boiler", "core:ErrorCodeState")) if S.magellan else None,
             "operating_mode": b.state("boiler", "io:PassAPCOperatingModeState"),
             "rssi": b.state("boiler", "core:RSSILevelState"),
             "rssi_level": b.state("boiler", "core:DiscreteRSSILevelState"),
@@ -251,8 +264,11 @@ def status(request: Request) -> dict:
 
 @app.get("/api/raw")
 def raw() -> dict:
-    return {r: {"label": d.label, "type": d.controllable, "available": d.available, "states": d.states}
-            for r, d in S.boiler.devices.items()}
+    out: dict[str, Any] = {r: {"label": d.label, "type": d.controllable, "available": d.available, "states": d.states}
+                           for r, d in S.boiler.devices.items()}
+    if S.magellan and S.magellan.data:
+        out["magellan"] = {"name": S.magellan.data.get("name"), "capabilities": S.magellan.data.get("raw")}
+    return out
 
 
 @app.get("/api/journal")
@@ -416,6 +432,8 @@ def put_settings(body: dict = Body(...)) -> dict:
             raise ValueError(f"Réglage inconnu : {k}")
         if k == "override_policy" and v not in ("until_slot", "2h", "ignore"):
             raise ValueError("Valeur invalide")
+        if k == "short_cycle_per_hour" and not (isinstance(v, (int, float)) and 1 <= v <= 30):
+            raise ValueError("Seuil entre 1 et 30 démarrages par heure")
         S.db.set_setting(k, v)
         if k == "live_mode":
             S.boiler.dry_run = CONFIG.dry_run if v is None else not v
