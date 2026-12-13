@@ -456,6 +456,7 @@ function waterCard(w) {
   const rows = [
     ["Départ · retour", `${deg(w.flow)} · ${deg(w.return)}`],
     ["Écart départ / retour", w.delta != null ? `${num(w.delta)}°` : "—"],
+    ["Corps de chauffe", deg(w.flow2)],
     ["Consigne de départ demandée", deg(w.flow_request)],
     ["Consigne d'ambiance appliquée", deg(w.control_setpoint)],
     ["Démarrages brûleur (chauffage)", rateTxt],

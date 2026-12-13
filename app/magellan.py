@@ -29,7 +29,8 @@ POLL = 300
 # Identifiants de capacités (catalogue Atlantic /magellan/productmodels/capabilities).
 CAPS = {
     "flow": 109,             # GENERATOR_WaterOut1 : départ eau chaudière (°C)
-    "flow2": 110,            # GENERATOR_WaterOut2 : départ « zone 2 », 2e sonde chez une installation à 1 zone
+    "flow2": 110,            # GENERATOR_WaterOut2 : « départ zone 2 » ; à 1 zone, se comporte comme le corps de chauffe
+                             # (reste chaud quand le circuit radiateurs refroidit, pompe à l'arrêt)
     "return": 116,           # GENRATOR_WaterReturn : retour eau (°C)
     "flow_request": 19,      # TESC1_NrjFlowSetpointRequest : consigne de départ demandée (°C)
     "control_setpoint": 17,  # ROOM1_ControlSetpoint : consigne d'ambiance réellement appliquée (°C)
