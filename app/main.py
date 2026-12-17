@@ -17,6 +17,7 @@ from . import planner as P
 from .backend import FakeBackend, OverkizBackend
 from .boiler import Boiler
 from .config import CONFIG
+from .conso import Consumption, compare_weeks
 from .controller import Controller
 from .db import DB
 from .magellan import Magellan
@@ -276,10 +277,35 @@ def journal(kind: str | None = None, level: str | None = None, limit: int = 200)
     return S.db.journal(limit=min(limit, 1000), kind=kind, level=level)
 
 
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
 @app.get("/api/consumption")
-def consumption(days: int = 31) -> dict:
-    price = S.db.get_setting("gas_price", SETTINGS_DEFAULTS["gas_price"])
-    return {"price": price, "days": S.ctl.consumption(min(days, 400))}
+def consumption(days: int = 45) -> dict:
+    """Jours relevés (complets ou non), comparaison des 2 dernières semaines, prix du kWh."""
+    c = Consumption(S.db)
+    rows = c.days(max(1, min(days, 400)))
+    first, last = c.coverage()
+    return {"price": S.db.get_setting("gas_price", SETTINGS_DEFAULTS["gas_price"]), "days": rows,
+            "compare": compare_weeks(rows), "first": first, "last": last}
+
+
+@app.get("/api/consumption/months")
+def consumption_months(months: int = 12) -> dict:
+    return {"price": S.db.get_setting("gas_price", SETTINGS_DEFAULTS["gas_price"]),
+            "months": Consumption(S.db).months(max(1, min(months, 24)))}
+
+
+@app.get("/api/consumption/day")
+def consumption_day(date: str) -> dict:
+    if not DATE_RE.match(date):
+        raise HTTPException(400, "Date attendue au format AAAA-MM-JJ")
+    try:
+        out = Consumption(S.db).day_detail(date)
+    except ValueError as exc:
+        raise HTTPException(400, "Date invalide") from exc
+    out["price"] = S.db.get_setting("gas_price", SETTINGS_DEFAULTS["gas_price"])
+    return out
 
 
 @app.get("/api/planning")

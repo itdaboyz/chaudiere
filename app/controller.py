@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from . import planner as P
+from .conso import Consumption
 from .boiler import Boiler
 from .db import DB
 from .notify import Notifier
@@ -525,7 +526,7 @@ class Controller:
                     "https://api.open-meteo.com/v1/forecast",
                     params={"latitude": c["lat"], "longitude": c["lon"], "current": "temperature_2m,weather_code,is_day",
                             "hourly": "temperature_2m", "daily": "temperature_2m_mean",
-                            "past_days": 2, "forecast_days": 4, "timezone": "auto", "timeformat": "unixtime"},
+                            "past_days": 7, "forecast_days": 4, "timezone": "auto", "timeformat": "unixtime"},
                 )
                 r.raise_for_status()
                 j = r.json()
@@ -560,21 +561,6 @@ class Controller:
             pass
 
     def consumption(self, days: int = 31) -> dict:
-        """Consommation par jour (kWh) calculée à partir des compteurs cumulés."""
-        out: dict[str, dict[str, float]] = {}
-        since = (P.now_local() - timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
-        for name in ("heating", "dhw", "total"):
-            rows = self.db.query(
-                "SELECT ts, wh FROM readings WHERE counter = ? AND ts >= ? ORDER BY ts", (name, since.timestamp() - 86400)
-            )
-            per_day: dict[str, float] = {}
-            prev = None
-            for r in rows:
-                if prev is not None and r["wh"] >= prev["wh"]:
-                    day = P.ts_local(r["ts"]).strftime("%Y-%m-%d")
-                    per_day[day] = per_day.get(day, 0.0) + (r["wh"] - prev["wh"]) / 1000
-                prev = r
-            for day, kwh in per_day.items():
-                if day >= since.strftime("%Y-%m-%d"):
-                    out.setdefault(day, {})[name] = round(kwh, 2)
-        return dict(sorted(out.items()))
+        """Consommation par jour (kWh) : {date: {heating, dhw, total}} (voir conso.py)."""
+        return {d["date"]: {"heating": d["heating"], "dhw": d["dhw"], "total": d["total"]}
+                for d in Consumption(self.db).days(days)}
