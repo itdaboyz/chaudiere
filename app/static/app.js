@@ -3,7 +3,7 @@
 
 const $app = document.getElementById("app");
 const $nav = document.getElementById("tabs");
-const S = { status: null, planning: null, settings: null, journal: null, conso: null, day: null, consoMode: "month", jfilter: "", pending: null };
+const S = { status: null, planning: null, settings: null, journal: null, conso: null, consoY: null, day: null, consoMode: "month", jfilter: "", pending: null };
 
 // ------------------------------------------------------------------ outils
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -121,7 +121,10 @@ async function refresh() {
     if (route === "planning" || !S.planning) S.planning = await api("/api/planning");
     if (route === "reglages" || !S.settings) S.settings = await api("/api/settings");
     if (route === "journal") S.journal = await api("/api/journal?limit=300" + (S.jfilter ? `&${S.jfilter}` : ""));
-    if (route === "conso") S.conso = await api(`/api/consumption?days=${S.consoMode === "year" ? 365 : 45}`);
+    if (route === "conso") {
+      if (S.consoMode === "year") S.consoY = await api("/api/consumption/months");
+      else S.conso = await api("/api/consumption?days=45");
+    }
   } catch (e) {
     S.error = S.error || e.message;
   }
@@ -378,54 +381,245 @@ async function savePlanning(presets, week, msg = "Planning enregistré") {
 }
 
 // ------------------------------------------------------------------ conso
+const dOf = (d) => new Date(d + "T12:00:00");
+const eur = (kwh, price, d = 2) => `${num(kwh * price, d)} €`;
+// Graduations « rondes » de l'axe vertical (1, 2, 5 × 10ⁿ), 3 à 5 traits.
+function niceTicks(max) {
+  const raw = max / 4;
+  const p = 10 ** Math.floor(Math.log10(raw || 1));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw) || p * 10;
+  const top = Math.max(step, Math.ceil(max / step) * step);
+  const ticks = [];
+  for (let v = 0; v <= top + 1e-9; v += step) ticks.push(v);
+  return { top, ticks };
+}
+// Barres empilées chauffage + eau chaude en SVG, axe en kWh, courbe de température extérieure en option.
+// items : [{ a, b, label, sub, faded, hatch, act, d, title }]
+function stackChart(items, { height = 170, line = null } = {}) {
+  const W = 340, L = 30, R = line ? 26 : 6, T = 8, B = items.some((i) => i.sub) ? 30 : 18;
+  const H = height, ih = H - T - B, iw = W - L - R;
+  const { top, ticks } = niceTicks(Math.max(0.1, ...items.map((i) => i.a + i.b)));
+  const tickDigits = ticks[1] < 1 ? 1 : 0;
+  const y = (v) => T + ih - (v / top) * ih;
+  const slot = iw / Math.max(items.length, 1);
+  const bw = Math.min(28, slot * 0.72);
+  const every = items.length > 20 ? 3 : items.length > 12 ? 2 : 1;
+  let s = `<svg class="schart" viewBox="0 0 ${W} ${H}" role="img">`;
+  s += `<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--accent-bg)"/><line x1="0" y1="0" x2="0" y2="5" stroke="var(--accent)" stroke-width="2"/></pattern></defs>`;
+  ticks.forEach((t) => {
+    s += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/>`;
+    s += `<text x="${L - 5}" y="${y(t) + 3.5}" text-anchor="end" class="ax">${num(t, tickDigits)}</text>`;
+  });
+  items.forEach((it, i) => {
+    const x = L + slot * i + (slot - bw) / 2;
+    const ya = y(it.a), yb = y(it.a + it.b);
+    s += `<g${it.act ? ` data-act="${it.act}" data-d="${it.d}" class="tap"` : ""}><title>${esc(it.title || "")}</title>`;
+    s += `<rect x="${L + slot * i}" y="${T}" width="${slot}" height="${ih + B}" fill="transparent"/>`;
+    s += `<rect x="${x}" y="${ya}" width="${bw}" height="${Math.max(0, y(0) - ya)}" fill="${it.hatch ? "url(#hatch)" : "var(--accent)"}" opacity="${it.faded ? 0.45 : 1}"/>`;
+    if (it.b > 0) s += `<rect x="${x}" y="${yb}" width="${bw}" height="${Math.max(0, ya - yb)}" fill="var(--blue)" opacity="${it.faded || it.hatch ? 0.45 : 1}"/>`;
+    if (i % every === 0 || i === items.length - 1 && every === 1) {
+      const cx = x + bw / 2;
+      s += `<text x="${cx}" y="${H - B + 13}" text-anchor="middle" class="ax${it.hatch ? " em" : ""}">${esc(it.label)}</text>`;
+      if (it.sub) s += `<text x="${cx}" y="${H - B + 25}" text-anchor="middle" class="ax lt">${esc(it.sub)}</text>`;
+    }
+    s += `</g>`;
+  });
+  if (line) {
+    const vals = line.filter((v) => v !== null && v !== undefined);
+    if (vals.length) {
+      const lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1);
+      const ty = (v) => T + ih - ((v - lo) / (hi - lo)) * ih;
+      let path = "", pen = false;
+      line.forEach((v, i) => {
+        const cx = L + slot * i + slot / 2;
+        if (v === null || v === undefined) { pen = false; return; }
+        path += `${pen ? "L" : "M"}${cx.toFixed(1)} ${ty(v).toFixed(1)}`;
+        pen = true;
+      });
+      s += `<path d="${path}" fill="none" stroke="var(--violet)" stroke-width="1.6" stroke-linejoin="round" pointer-events="none"/>`;
+      if (items.length <= 31) line.forEach((v, i) => { if (v !== null && v !== undefined) s += `<circle cx="${L + slot * i + slot / 2}" cy="${ty(v)}" r="2.2" fill="var(--violet)" pointer-events="none"/>`; });
+      [hi, lo].forEach((v) => { s += `<text x="${W - R + 4}" y="${ty(v) + 3.5}" class="ax vio">${v}°</text>`; });
+    }
+  }
+  return s + `</svg>`;
+}
+const legend = (temp = true) => `<div class="legend"><span><i style="background:var(--accent)"></i>Chauffage</span><span><i style="background:var(--blue)"></i>Eau chaude</span>${temp ? `<span><i style="background:var(--violet);height:3px;border-radius:2px"></i>Temp. extérieure</span>` : ""}</div>`;
+const pct = (a, b) => (b ? ((a - b) / b) * 100 : null);
+const delta = (p, goodIfDown = true) => {
+  if (p === null || !isFinite(p)) return "";
+  const good = goodIfDown ? p < 0 : p > 0;
+  const c = Math.abs(p) < 3 ? "var(--muted)" : good ? "var(--green)" : "var(--red-text)";
+  return `<b style="color:${c}">${Math.abs(p) < 0.5 ? "" : p > 0 ? "+" : "−"}${num(Math.abs(p), 0)} %</b>`;
+};
+
 function viewConso() {
-  const C = S.conso;
-  const st = S.status;
   const year = S.consoMode === "year";
-  const seg = `<div class="seg" role="radiogroup" aria-label="Période"><button role="radio" aria-checked="${!year}" data-act="conso-mode" data-m="month">Mois</button><button role="radio" aria-checked="${year}" data-act="conso-mode" data-m="year">Année</button></div>`;
-  if (!C) return `<div class="head"><h1>Consommation</h1>${seg}</div><div class="empty">Chargement…</div>`;
-  const days = Object.entries(C.days);
+  const seg = `<div class="seg" role="radiogroup" aria-label="Période"><button role="radio" aria-checked="${!year}" data-act="conso-mode" data-m="month">Jours</button><button role="radio" aria-checked="${year}" data-act="conso-mode" data-m="year">Mois</button></div>`;
+  const head = `<div class="head"><h1>Consommation</h1>${seg}</div>`;
+  const C = year ? S.consoY : S.conso;
+  if (!C) return `${head}<div class="empty">Chargement…</div>`;
+  const rows = year ? C.months : C.days;
+  if (!rows.length) return `${head}<div class="card"><div class="empty">Les relevés des compteurs viennent de commencer.<br>Les premiers chiffres apparaîtront d'ici quelques heures.</div></div>`;
+  return head + (year ? consoMonths(C) : consoDays(C)) +
+    `<div class="banner info">Chiffres des compteurs de gaz de la chaudière (son estimation, pas la facture). Le serveur les relève toutes les 15 min et répartit chaque écart entre deux relevés heure par heure. Le fournisseur compte ses journées de 6 h à 6 h : de petits écarts jour par jour sont normaux.</div>`;
+}
+
+function consoDays(C) {
   const price = C.price;
-  if (!days.length) {
-    return `<div class="head"><h1>Consommation</h1>${seg}</div><div class="card"><div class="empty">Les relevés des compteurs viennent de commencer.<br>Les premiers chiffres apparaîtront d'ici quelques heures.</div></div>`;
-  }
+  const days = C.days.slice(-31);
   const now = new Date();
-  const ym = now.toISOString().slice(0, year ? 4 : 7);
-  const inPeriod = days.filter(([d]) => d.startsWith(ym));
-  const sum = (k, arr = inPeriod) => arr.reduce((a, [, v]) => a + (v[k] || 0), 0);
-  const tot = sum("total") || sum("heating") + sum("dhw");
-  let bars, labels;
-  if (year) {
-    const months = {};
-    days.forEach(([d, v]) => { const m = d.slice(0, 7); months[m] = months[m] || { heating: 0, dhw: 0 }; months[m].heating += v.heating || 0; months[m].dhw += v.dhw || 0; });
-    bars = Object.entries(months).slice(-12);
-    labels = [bars[0]?.[0], bars[bars.length - 1]?.[0]].map((m) => (m ? new Date(m + "-01").toLocaleDateString("fr-FR", { month: "short" }) : ""));
-  } else {
-    bars = days.slice(-14);
-    labels = [dayName(bars[0][0], { day: "numeric", month: "short" }), "hier"];
-  }
-  const max = Math.max(1, ...bars.map(([, v]) => (v.heating || 0) + (v.dhw || 0)));
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const est = !year && inPeriod.length ? (tot / inPeriod.length) * daysInMonth : null;
-  return `
-  <div class="head"><h1>Consommation</h1>${seg}</div>
-  <div class="card">
-    <div class="small muted">${year ? now.getFullYear() : now.toLocaleDateString("fr-FR", { month: "long" })}, ${inPeriod.length} jour(s) relevé(s)</div>
+  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const month = C.days.filter((d) => d.date.startsWith(ym));
+  const full = month.filter((d) => d.complete);
+  const today = C.days.find((d) => d.today);
+  const sumK = (arr, k) => arr.reduce((a, d) => a + (d[k] || 0), 0);
+  const tot = sumK(month, "total");
+  const last7 = C.days.filter((d) => d.complete).slice(-7);
+  const avg7 = last7.length ? sumK(last7, "total") / last7.length : null;
+  const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const est = avg7 !== null && full.length ? sumK(full, "total") + avg7 * (dim - full.length) : null;
+  const firstDay = C.first ? new Date(C.first * 1000) : null;
+  const startedThisMonth = firstDay && firstDay.getFullYear() === now.getFullYear() && firstDay.getMonth() === now.getMonth() && firstDay.getDate() > 1;
+  const avgFull = full.length ? sumK(full, "total") / full.length : null;
+
+  const summary = `<div class="card">
+    <div class="row"><b style="font-size:15px;text-transform:capitalize">${now.toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}</b><span class="small muted">${full.length} jour${full.length > 1 ? "s" : ""} complet${full.length > 1 ? "s" : ""}${today ? " + aujourd'hui" : ""}</span></div>
     <div class="row" style="justify-content:flex-start;align-items:baseline;gap:14px">
       <div style="font-size:40px;font-weight:700;letter-spacing:-1px">${num(tot, 0)} <span class="muted" style="font-size:16px;font-weight:500">kWh</span></div>
-      <div style="font-size:24px;font-weight:700;color:var(--accent)">${num(tot * price, 2)} €</div>
+      <div style="font-size:24px;font-weight:700;color:var(--accent)">${eur(tot, price, 0)}</div>
     </div>
-    <div class="legend"><span><i style="background:var(--accent)"></i>Chauffage ${num(sum("heating"), 0)} kWh</span><span><i style="background:var(--blue)"></i>Eau chaude ${num(sum("dhw"), 0)} kWh</span></div>
-    ${est ? `<div class="small muted">Fin de mois estimée : ~${num(est, 0)} kWh · ~${num(est * price, 0)} € · prix ${num(price, 3)} €/kWh</div>` : ""}
+    <div class="legend"><span><i style="background:var(--accent)"></i>Chauffage ${num(sumK(month, "heating"), 0)} kWh</span><span><i style="background:var(--blue)"></i>Eau chaude ${num(sumK(month, "dhw"), 0)} kWh</span></div>
+    <div>
+      ${today ? `<div class="kv"><span>Aujourd'hui, en cours</span><span>${num(today.total, 1)} kWh · ${eur(today.total, price)}</span></div>` : ""}
+      ${avgFull !== null ? `<div class="kv"><span>Moyenne par jour complet</span><span>${num(avgFull, 0)} kWh · ${eur(avgFull, price)}</span></div>` : ""}
+      ${est !== null ? `<div class="kv"><span>Fin de mois estimée${startedThisMonth ? "*" : ""}</span><span>~${num(est, 0)} kWh · ~${eur(est, price, 0)}</span></div>` : ""}
+      <div class="kv"><span>Prix du kWh</span><span>${num(price, 3)} €</span></div>
+    </div>
+    ${startedThisMonth ? `<div class="small muted">Relevés depuis le ${dayName(firstDay, { day: "numeric", month: "long" })} : le total du mois ne compte pas les jours d'avant. *L'estimation les complète au rythme des 7 derniers jours.</div>` : est !== null ? `<div class="small muted">Estimation : jours déjà passés + rythme des 7 derniers jours complets.</div>` : ""}
+  </div>`;
+
+  const items = days.map((d) => ({
+    a: d.heating, b: d.dhw, d: d.date, act: "conso-day",
+    label: d.today ? "auj." : String(dOf(d.date).getDate()),
+    sub: d.today ? "" : dayName(dOf(d.date), { weekday: "narrow" }),
+    hatch: d.today, faded: !d.complete && !d.today,
+    title: `${dayName(dOf(d.date))} : ${num(d.total, 1)} kWh${d.today ? " (en cours)" : !d.complete ? " (incomplet)" : ""}`,
+  }));
+  const partial = days.some((d) => !d.complete && !d.today);
+  const chart = `<div class="card">
+    <div class="row" style="font-size:14px"><b>Par jour</b><span class="muted">kWh · depuis le ${dayName(dOf(days[0].date), { day: "numeric", month: "short" })}</span></div>
+    ${stackChart(items, { height: 190, line: days.map((d) => d.temp) })}
+    ${legend()}
+    <div class="small muted">Touchez un jour pour le détail heure par heure. Aujourd'hui est hachuré (journée en cours)${partial ? ", les jours pâles sont incomplets (relevés manquants)" : ""}.</div>
+  </div>`;
+
+  let cmp = "";
+  const W = C.compare;
+  if (W) {
+    const a = W.current, b = W.previous;
+    const p = a.kwh_dju && b.kwh_dju ? pct(a.kwh_dju, b.kwh_dju) : null;
+    const span = (w) => `${dOf(w.from).getDate()}–${dayName(dOf(w.to), { day: "numeric", month: "short" })}`;
+    const verdict = p === null ? "Il manque la météo de certains jours pour comparer à froid égal."
+      : Math.abs(p) < 3 ? "À froid égal, la consommation de chauffage est stable."
+      : `À froid égal, le chauffage a consommé ${num(Math.abs(p), 0)} % de ${p < 0 ? "moins" : "plus"} que la semaine d'avant.`;
+    cmp = `<div class="card">
+      <div class="row" style="font-size:14px"><b>Semaine contre semaine</b><span class="muted small">jours complets</span></div>
+      <div class="cmp">
+        <div></div><div class="small muted">${span(a)}</div><div class="small muted">${span(b)}${b.days < 7 ? ` (${b.days} j)` : ""}</div><div></div>
+        <div>Chauffage/jour</div><b>${num(a.heating_per_day, 0)} kWh</b><span>${num(b.heating_per_day, 0)} kWh</span>${delta(pct(a.heating_per_day, b.heating_per_day))}
+        <div>Temp. ext.</div><b>${deg(a.temp)}</b><span>${deg(b.temp)}</span><span></span>
+        <div>Degrés-jours/jour</div><b>${a.dju !== null ? num(a.dju / a.days, 1) : "—"}</b><span>${b.dju !== null ? num(b.dju / b.days, 1) : "—"}</span>${a.dju !== null && b.dju !== null ? delta(pct(a.dju / a.days, b.dju / b.days), false).replace(/var\(--(green|red-text)\)/, "var(--muted)") : "<span></span>"}
+        <div>kWh/degré-jour</div><b>${num(a.kwh_dju, 1)}</b><span>${num(b.kwh_dju, 1)}</span>${delta(p)}
+        <div>Eau chaude/jour</div><b>${num(a.dhw_per_day, 1)} kWh</b><span>${num(b.dhw_per_day, 1)} kWh</span>${delta(pct(a.dhw_per_day, b.dhw_per_day))}
+      </div>
+      <div class="small" style="font-weight:600">${verdict}</div>
+      <div class="small muted">Degrés-jours : 18° moins la température extérieure moyenne du jour. Plus il fait froid, plus il y en a ; diviser le chauffage par ce chiffre permet de comparer des semaines de froid différent.</div>
+    </div>`;
+  } else {
+    const n = C.days.filter((d) => d.complete).length;
+    cmp = `<div class="card"><b style="font-size:14px">Semaine contre semaine</b><div class="small muted">Disponible à partir de 10 jours complets relevés (${n} pour l'instant).</div></div>`;
+  }
+
+  const list = `<div class="card" style="gap:0">
+    <div class="row" style="font-size:14px;padding-bottom:6px"><b>Détail des jours</b><span class="muted small">ext. · kWh · €</span></div>
+    ${days.slice().reverse().map((d) => `<button class="dayrow" data-act="conso-day" data-d="${d.date}">
+      <span class="dn">${d.today ? "Aujourd'hui" : dayName(dOf(d.date))}${d.today ? ` <span class="tag">en cours</span>` : !d.complete ? ` <span class="tag" style="background:var(--muted)">incomplet</span>` : ""}</span>
+      <span class="muted">${deg(d.temp)}</span><b>${num(d.total, 0)}</b><span class="muted">${num(d.total * price, 2)}</span>
+    </button>`).join("")}
+  </div>`;
+  return summary + chart + cmp + list;
+}
+
+function consoMonths(C) {
+  const price = C.price;
+  const months = C.months.slice(-12);
+  const y = String(new Date().getFullYear());
+  const thisYear = months.filter((m) => m.month.startsWith(y));
+  const tot = thisYear.reduce((a, m) => a + m.total, 0);
+  const mName = (m, o = { month: "short" }) => new Date(m + "-15T12:00:00").toLocaleDateString("fr-FR", o);
+  const items = months.map((m) => ({ a: m.heating, b: m.dhw, label: mName(m.month).replace(".", ""), title: `${mName(m.month, { month: "long", year: "numeric" })} : ${num(m.total, 0)} kWh` }));
+  return `<div class="card">
+    <div class="row"><b style="font-size:15px">${y}</b><span class="small muted">${thisYear.reduce((a, m) => a + m.complete_days, 0)} jours complets relevés</span></div>
+    <div class="row" style="justify-content:flex-start;align-items:baseline;gap:14px">
+      <div style="font-size:40px;font-weight:700;letter-spacing:-1px">${num(tot, 0)} <span class="muted" style="font-size:16px;font-weight:500">kWh</span></div>
+      <div style="font-size:24px;font-weight:700;color:var(--accent)">${eur(tot, price, 0)}</div>
+    </div>
   </div>
   <div class="card">
-    <div class="row" style="font-size:14px"><b>${year ? "12 derniers mois" : "14 derniers jours"}</b><span class="muted">kWh / ${year ? "mois" : "jour"} · max ${num(max, 0)}</span></div>
-    <div class="chart" role="img" aria-label="Consommation par ${year ? "mois" : "jour"}">
-      ${bars.map(([d, v]) => `<div class="col" title="${d} : ${num((v.heating || 0) + (v.dhw || 0))} kWh"><div class="h" style="height:${((v.heating || 0) / max) * 118}px"></div><div class="d" style="height:${((v.dhw || 0) / max) * 118}px"></div></div>`).join("")}
-    </div>
-    <div class="ticks"><span>${labels[0] || ""}</span><span>${labels[1] || ""}</span></div>
+    <div class="row" style="font-size:14px"><b>Par mois</b><span class="muted">kWh</span></div>
+    ${stackChart(items, { height: 180 })}
+    ${legend(false)}
   </div>
-  <div class="banner info">Calculé à partir des 3 compteurs de gaz de la chaudière (total, chauffage, eau chaude), relevés par le serveur. Estimation de la chaudière, pas la facture.</div>`;
+  <div class="card" style="gap:0">
+    <div class="row" style="font-size:14px;padding-bottom:6px"><b>Détail des mois</b><span class="muted small">jours · kWh/j · kWh · €</span></div>
+    ${months.slice().reverse().map((m) => `<div class="dayrow mrow">
+      <span class="dn" style="text-transform:capitalize">${mName(m.month, { month: "long", year: "numeric" })}</span>
+      <span class="muted">${m.complete_days} j</span><span class="muted">${num(m.per_day, 0)}</span><b>${num(m.total, 0)}</b><span class="muted">${num(m.total * price, 0)}</span>
+    </div>`).join("")}
+    <div class="small muted" style="padding-top:8px">kWh/j : moyenne des jours complets du mois. Le premier mois relevé et le mois en cours ne sont que partiels.</div>
+  </div>`;
+}
+
+async function sheetConsoDay(date) {
+  let D;
+  try {
+    D = await api(`/api/consumption/day?date=${encodeURIComponent(date)}`);
+  } catch (e) {
+    return toast(e.message, true);
+  }
+  const price = D.price, s = D.summary || {};
+  const H = D.hours;
+  const heat = H.reduce((a, h) => a + h.heating, 0), dhw = H.reduce((a, h) => a + h.dhw, 0);
+  const tot = heat + dhw;
+  const nowH = Date.now() / 1000;
+  const shown = H.filter((h) => h.ts <= nowH);
+  const peak = shown.reduce((m, h) => (h.heating + h.dhw > (m ? m.heating + m.dhw : -1) ? h : m), null);
+  const heatH = shown.filter((h) => h.heating > 0.05).length;
+  const temps = shown.map((h) => h.temp).filter((t) => t !== null && t !== undefined);
+  const items = H.map((h) => ({ a: h.heating, b: h.dhw, label: h.hour % 3 === 0 ? `${h.hour}h` : "", faded: h.ts > nowH, title: `${h.hour}h : chauffage ${num(h.heating, 2)} kWh, eau chaude ${num(h.dhw, 2)} kWh${h.temp !== null && h.temp !== undefined ? `, ${num(h.temp)}° dehors` : ""}` }));
+  const body = `
+    <div class="row" style="justify-content:flex-start;align-items:baseline;gap:14px">
+      <div style="font-size:34px;font-weight:700;letter-spacing:-1px">${num(tot, 1)} <span class="muted" style="font-size:15px;font-weight:500">kWh</span></div>
+      <div style="font-size:20px;font-weight:700;color:var(--accent)">${eur(tot, price)}</div>
+      ${s.today ? `<span class="tag">en cours</span>` : s.complete === false ? `<span class="tag" style="background:var(--muted)">incomplet</span>` : ""}
+    </div>
+    ${stackChart(items, { height: 170, line: H.map((h) => h.temp) })}
+    ${legend()}
+    <div>
+      <div class="kv"><span>Chauffage</span><span>${num(heat, 1)} kWh · ${heatH} h avec chauffe</span></div>
+      <div class="kv"><span>Eau chaude</span><span>${num(dhw, 1)} kWh</span></div>
+      ${peak && peak.heating + peak.dhw > 0 ? `<div class="kv"><span>Heure la plus gourmande</span><span>${peak.hour}h – ${peak.hour + 1}h · ${num(peak.heating + peak.dhw, 1)} kWh</span></div>` : ""}
+      <div class="kv"><span>Temp. extérieure</span><span>${temps.length ? `${deg(Math.min(...temps))} à ${deg(Math.max(...temps))}, moy. ${deg(s.temp ?? temps.reduce((a, t) => a + t, 0) / temps.length)}` : "—"}</span></div>
+      ${s.dju !== null && s.dju !== undefined ? `<div class="kv"><span>Degrés-jours</span><span>${num(s.dju, 1)}${s.kwh_dju ? ` · ${num(s.kwh_dju, 1)} kWh par degré-jour` : ""}</span></div>` : ""}
+    </div>
+    <details class="hours"><summary>Heure par heure</summary>
+      <div class="htab"><span>Heure</span><span>Chauf.</span><span>ECS</span><span>Ext.</span><span>Consigne</span><span>Départ</span>
+      ${shown.map((h) => `<span>${h.hour}h</span><span>${num(h.heating, 2)}</span><span>${num(h.dhw, 2)}</span><span>${deg(h.temp)}</span><span>${deg(h.target)}</span><span>${deg(h.flow)}</span>`).join("")}</div>
+      <div class="small muted">kWh. Consigne : moyenne de l'heure. Départ : eau de chauffage la plus chaude relevée dans l'heure (si disponible).</div>
+    </details>
+    <div class="small muted">Les compteurs avancent par paliers : chaque écart entre deux relevés est réparti sur les heures qu'il couvre, le détail horaire est donc lissé.</div>`;
+  const title = dOf(date).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  openSheet(title.charAt(0).toUpperCase() + title.slice(1), body);
 }
 
 // ------------------------------------------------------------ diagnostic
@@ -602,7 +796,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`)}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.8.0</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.9.0</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
@@ -837,7 +1031,8 @@ document.addEventListener("click", async (e) => {
       document.querySelectorAll(".copy-day:checked").forEach((c) => { week[c.value] = structuredClone(week[String(day)]); });
       return savePlanning(P.presets, week, "Journée copiée");
     }
-    case "conso-mode": S.consoMode = el.dataset.m; S.conso = null; return refresh();
+    case "conso-mode": S.consoMode = el.dataset.m; return refresh();
+    case "conso-day": return sheetConsoDay(el.dataset.d);
     case "jfilter": S.jfilter = el.dataset.q; return refresh();
     case "export": {
       const blob = new Blob([JSON.stringify(await api("/api/journal?limit=1000"), null, 2)], { type: "application/json" });

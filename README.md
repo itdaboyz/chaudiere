@@ -20,7 +20,7 @@ Un serveur FastAPI tourne en continu (planning, relectures, alertes) et sert une
 
 **Suivi**
 - Accueil : température de la pièce colorée selon l'écart à la consigne, tendance, badge « En chauffe » déduit.
-- Consommation de gaz (total, chauffage, eau chaude) et coût selon le prix du kWh.
+- Consommation de gaz (chauffage, eau chaude) et coût selon le prix du kWh : jour par jour avec la température extérieure, détail heure par heure de chaque journée, semaine contre semaine ramenée au froid (degrés-jours), vue par mois.
 - Eau de chauffage (lecture seule de l'API Atlantic « Magellan », celle de l'appli Cozytouch actuelle) : températures de départ, de retour et du corps de chauffe, consigne de départ demandée, consigne d'ambiance appliquée, démarrages du brûleur, signaux de flamme trop faible, libellé Atlantic des codes défaut. Atlantic ne rafraîchit ces valeurs qu'environ toutes les 30 min.
 - Alerte cycles courts : démarrages du brûleur en chauffage par heure, en moyenne sur 24 h, au-delà d'un seuil réglable.
 - Diagnostic : fiche chaudière, connexion de la box, relecture forcée des états, journal de toutes les commandes et de chaque passage on/off de la zone.
