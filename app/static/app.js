@@ -3,7 +3,7 @@
 
 const $app = document.getElementById("app");
 const $nav = document.getElementById("tabs");
-const S = { status: null, planning: null, settings: null, journal: null, conso: null, consoY: null, day: null, consoMode: "month", jfilter: "", pending: null };
+const S = { status: null, planning: null, settings: null, journal: null, conso: null, consoY: null, tips: null, day: null, consoMode: "month", jfilter: "", pending: null };
 
 // ------------------------------------------------------------------ outils
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -55,6 +55,7 @@ const I = {
   pin: '<path d="M12 21s-7-6-7-12a7 7 0 0 1 14 0c0 6-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
   plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>',
 };
 // Plage en été, ski en hiver : suit la saison de l'appli (Auto/Été), sinon le mois.
@@ -123,7 +124,7 @@ async function refresh() {
     if (route === "journal") S.journal = await api("/api/journal?limit=300" + (S.jfilter ? `&${S.jfilter}` : ""));
     if (route === "conso") {
       if (S.consoMode === "year") S.consoY = await api("/api/consumption/months");
-      else S.conso = await api("/api/consumption?days=45");
+      else [S.conso, S.tips] = await Promise.all([api("/api/consumption?days=45"), api("/api/tips")]);
     }
   } catch (e) {
     S.error = S.error || e.message;
@@ -547,7 +548,7 @@ function consoDays(C) {
       <span class="muted">${deg(d.temp)}</span><b>${num(d.total, 0)}</b><span class="muted">${num(d.total * price, 2)}</span>
     </button>`).join("")}
   </div>`;
-  return summary + chart + cmp + list;
+  return summary + chart + cmp + list + tipsCard();
 }
 
 function consoMonths(C) {
@@ -578,6 +579,52 @@ function consoMonths(C) {
     </div>`).join("")}
     <div class="small muted" style="padding-top:8px">kWh/j : moyenne des jours complets du mois. Le premier mois relevé et le mois en cours ne sont que partiels.</div>
   </div>`;
+}
+
+// Barres groupées (deux séries côte à côte) par heure, pour comparer deux profils.
+function pairChart(a, b) {
+  const W = 340, H = 150, L = 24, R = 4, T = 6, B = 18, ih = H - T - B, iw = W - L - R;
+  const { top, ticks } = niceTicks(Math.max(0.1, ...a, ...b));
+  const y = (v) => T + ih - (v / top) * ih, slot = iw / a.length, bw = slot * 0.36;
+  let s = `<svg class="schart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Consommation moyenne par heure">`;
+  ticks.forEach((t) => { s += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${L - 4}" y="${y(t) + 3.5}" text-anchor="end" class="ax">${num(t, ticks[1] < 1 ? 1 : 0)}</text>`; });
+  a.forEach((v, i) => {
+    const x = L + slot * i;
+    s += `<rect x="${x + slot * 0.12}" y="${y(v)}" width="${bw}" height="${y(0) - y(v)}" fill="#9CA3A0"/>`;
+    s += `<rect x="${x + slot * 0.5}" y="${y(b[i])}" width="${bw}" height="${y(0) - y(b[i])}" fill="var(--accent)"/>`;
+    if (i % 3 === 0) s += `<text x="${x + slot / 2}" y="${H - 5}" text-anchor="middle" class="ax">${i}h</text>`;
+  });
+  return s + `</svg>`;
+}
+
+function tipsCard() {
+  const T = S.tips;
+  if (!T) return "";
+  const head = `<div class="row" style="font-size:14px"><b>Pistes d'économie</b><span class="muted small">${T.days >= T.needed ? `sur ${T.days} jours` : ""}</span></div>`;
+  if (T.days < T.needed) return `<div class="card">${head}<div class="small muted">Disponible après ${T.needed} jours complets relevés (${T.days} pour l'instant).</div></div>`;
+  const tip = (t) => `<button class="tip" data-act="tip" data-id="${esc(t.id)}">
+      <span class="ico">${svg(t.icon)}</span>
+      <span class="tb"><span class="tt"><b>${esc(t.title)}</b>${t.gain ? `<b class="g">~${num(t.gain, 0)} €/mois</b>` : ""}</span><span class="small muted">${esc(t.text)}</span></span>
+    </button>`;
+  return `<div class="card" style="gap:10px">${head}
+    ${T.tips.length ? `${T.total_gain ? `<div class="tipsum"><b>~${num(T.total_gain, 0)} €</b><span>par mois en appliquant ${T.tips.filter((t) => t.gain).length > 1 ? "ces pistes" : "cette piste"}, à froid égal</span></div>` : ""}<div>${T.tips.map(tip).join("")}</div>`
+      : `<div class="small muted">Aucune piste à plus de 2 € par mois pour l'instant.</div>`}
+    ${T.ok.length ? `<div class="tip ok"><span class="ico">${svg("check")}</span><span class="tb"><b>Déjà bien réglé</b><span class="small muted">${T.ok.map(esc).join(" ")}</span></span></div>` : ""}
+    <div class="small muted">Estimations sur tes relevés, au prix de ${num(T.price, 3)} €/kWh. Repère : 1 °C de consigne en moins ≈ 7 % du chauffage des heures concernées.${T.hidden.length ? ` ${T.hidden.length} piste(s) masquée(s) pour 30 jours.` : ""}</div>
+  </div>`;
+}
+
+function sheetTip(id) {
+  const t = S.tips?.tips.find((x) => x.id === id);
+  if (!t) return;
+  const body = `
+    <div class="tiles">${t.stats.map(([k, v], i) => `<div class="${i === 1 ? "acc" : ""}"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>
+    ${t.chart ? `<div><div style="font-size:13px;font-weight:600;margin-bottom:6px">Conso moyenne par heure (kWh), à froid égal</div>${pairChart(t.chart.a, t.chart.b)}
+      <div class="legend small"><span><i style="background:#9CA3A0"></i>${esc(t.chart.la)}</span><span><i style="background:var(--accent)"></i>${esc(t.chart.lb)}</span></div></div>` : ""}
+    <div style="font-size:14px;line-height:1.45">${esc(t.text)}${t.gain ? ` Gain estimé : <b>~${num(t.gain, 0)} € par mois</b> au froid actuel.` : ""}</div>
+    ${t.note ? `<div class="small muted">${esc(t.note)}</div>` : ""}`;
+  const footer = `<div class="row" style="justify-content:flex-end;gap:10px"><button class="pill" data-act="tip-hide" data-id="${esc(t.id)}">Masquer ce conseil</button>${t.action === "planning" ? `<a class="pill primary" href="#/planning">Ouvrir le planning</a>` : ""}</div>`;
+  openSheet(t.title, body, footer);
 }
 
 async function sheetConsoDay(date) {
@@ -797,7 +844,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${manualPos ? item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non trouvée dans le compte Cozytouch", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`) : ""}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.10.0</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.11.0</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
@@ -1034,6 +1081,8 @@ document.addEventListener("click", async (e) => {
     }
     case "conso-mode": S.consoMode = el.dataset.m; return refresh();
     case "conso-day": return sheetConsoDay(el.dataset.d);
+    case "tip": return sheetTip(el.dataset.id);
+    case "tip-hide": closeSheet(); return act(() => api(`/api/tips/${encodeURIComponent(el.dataset.id)}/hide`, { method: "POST" }), "Conseil masqué pour 30 jours");
     case "jfilter": S.jfilter = el.dataset.q; return refresh();
     case "export": {
       const blob = new Blob([JSON.stringify(await api("/api/journal?limit=1000"), null, 2)], { type: "application/json" });

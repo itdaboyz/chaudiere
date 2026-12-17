@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import planner as P
+from . import tips
 from .backend import FakeBackend, OverkizBackend
 from .boiler import Boiler
 from .config import CONFIG
@@ -295,6 +296,25 @@ def consumption(days: int = 45) -> dict:
 def consumption_months(months: int = 12) -> dict:
     return {"price": S.db.get_setting("gas_price", SETTINGS_DEFAULTS["gas_price"]),
             "months": Consumption(S.db).months(max(1, min(months, 24)))}
+
+
+@app.get("/api/tips")
+def get_tips() -> dict:
+    """Pistes d'économie calculées sur les relevés (voir tips.py)."""
+    return tips.compute(S.db, S.db.get_setting("gas_price", SETTINGS_DEFAULTS["gas_price"]),
+                        short_cycle=S.magellan.rate() if S.magellan else None,
+                        short_cycle_limit=float(S.db.get_setting("short_cycle_per_hour", SETTINGS_DEFAULTS["short_cycle_per_hour"])),
+                        hidden=S.db.get_setting("tips_hidden", {}))
+
+
+@app.post("/api/tips/{tip_id}/hide")
+def hide_tip(tip_id: str) -> dict:
+    if not re.fullmatch(r"[a-z_]{1,32}", tip_id):
+        raise HTTPException(400, "Piste inconnue")
+    hidden = S.db.get_setting("tips_hidden", {}) or {}
+    hidden[tip_id] = time.time()
+    S.db.set_setting("tips_hidden", hidden)
+    return {"ok": True}
 
 
 @app.get("/api/consumption/day")
