@@ -619,6 +619,9 @@ class Controller:
             last = self.db.last_reading(name)
             if not last or last["wh"] != float(v) or time.time() - last["ts"] > 3600:
                 self.db.add_reading(name, float(v))
+        room = self.boiler.state("sensor", "core:TemperatureState")
+        if room is not None:
+            self.db.execute("INSERT OR REPLACE INTO room(ts, temp) VALUES (?,?)", (time.time(), float(room)))
         try:
             target, kind = self.current_target()
             self.db.execute("INSERT INTO targets(ts, target, kind) VALUES (?,?,?)", (time.time(), target, kind))
