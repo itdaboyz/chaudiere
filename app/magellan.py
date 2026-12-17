@@ -70,6 +70,14 @@ def parse_device(setup: Any) -> dict | None:
             "raw": {str(k): v.get("value") for k, v in caps.items()}}
 
 
+def parse_address(setup: Any) -> dict | None:
+    try:
+        a = setup[0]["address"]
+        return {"lat": round(float(a["latitude"]), 2), "lon": round(float(a["longitude"]), 2), "city": a.get("locality")}
+    except (TypeError, KeyError, IndexError, ValueError):
+        return None
+
+
 def starts_rate(rows: list[dict], now: float, window: float = 86400, min_span: float = 3 * 3600) -> dict | None:
     """Démarrages du brûleur en chauffage par heure, sur la fenêtre (24 h par défaut).
 
@@ -99,6 +107,7 @@ class Magellan:
         self.token: str | None = None
         self.token_exp = 0.0
         self.data: dict | None = None
+        self.address: dict | None = None  # position de l'installation (lat, lon, ville), pour la météo
         self.last_ok: float | None = None
         self.error: str | None = None
         self.faults: dict[int, list] = {}
@@ -160,6 +169,7 @@ class Magellan:
         else:
             setup = await self._get(http, "/magellan/cozytouch/setupviewv2")
         dev = parse_device(setup)
+        self.address = parse_address(setup)
         if dev is None:
             raise RuntimeError("aucune chaudière dans l'installation Magellan")
         if self.error is not None:

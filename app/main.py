@@ -137,6 +137,7 @@ def user(request: Request) -> str | None:
 def settings() -> dict[str, Any]:
     out = {k: S.db.get_setting(k, v) for k, v in SETTINGS_DEFAULTS.items()}
     out["dry_run"] = S.boiler.dry_run
+    out["weather_position"] = S.ctl.weather_position()
     return out
 
 
@@ -312,7 +313,8 @@ def consumption_day(date: str) -> dict:
 def get_planning() -> dict:
     ctl = S.ctl
     out: dict[str, Any] = {"presets": ctl.presets, "week": ctl.week, "cold": ctl.cold,
-                           "cold_active": ctl.cold_active(), "outside": ctl.outside}
+                           "cold_active": ctl.cold_active(), "outside": ctl.outside,
+                           "position": ctl.weather_position()}
     try:
         plan = ctl.plan()
         out["levels"] = {str(d): [s.level for s in plan.days[d]] for d in range(7)}

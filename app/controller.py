@@ -18,6 +18,8 @@ from .notify import Notifier
 
 log = logging.getLogger(__name__)
 
+# Un défaut doit durer au moins ça avant d'alerter (les défauts passagers ne sont que journalisés).
+FAULT_CONFIRM = 300
 COUNTERS = {"counter_total": "total", "counter_heating": "heating", "counter_dhw": "dhw"}
 
 DEFAULT_SEASON = {"mode": "winter", "summer_above": 18.0, "winter_below": 15.0}
@@ -161,14 +163,7 @@ class Controller:
                 self.db.log("info", "boiler", f"État chauffage de la zone : {old} → {new}",
                             {"pièce": room, "consigne": target, "mode": self.boiler.state("zone", "io:PassAPCHeatingModeState")})
         if kind == "states" and data["role"] == "boiler" and "core:ErrorCodeState" in data["changed"]:
-            old, new = data["changed"]["core:ErrorCodeState"]
-            if new not in (0, "0", None):
-                label = self.magellan.fault_label(new) if self.magellan else None
-                self.db.log("error", "boiler", f"Défaut chaudière, code {new}" + (f" : {label}" if label else ""), {"code": new})
-                self.notifier.send("boiler_error", "Défaut chaudière",
-                                   f"Code {new}" + (f" : {label}." if label else ". Ouvre l'appli pour le détail."), "/#/diagnostic")
-            elif old not in (0, "0", None):
-                self.db.log("info", "boiler", f"Défaut {old} disparu")
+            self.check_fault()
         if kind == "states" and data["role"] == "sensor":
             t = data["changed"].get("core:TemperatureState", (None, None))[1]
             if t is not None:
@@ -192,6 +187,49 @@ class Controller:
             self.kick()
         if kind == "exec_done" and not data.get("ok"):
             self.notifier.send("command", "Commande refusée", f"La chaudière n'a pas accepté une commande ({data.get('failure')}).", "/#/journal")
+
+    # ------------------------------------------------------------- défauts
+    def check_fault(self, now: float | None = None) -> None:
+        """Défaut chaudière : alerte seulement s'il dure (FAULT_CONFIRM), notification « résolu » qui remplace
+        l'alerte quand il disparaît, nouvelle alerte s'il revient ; défaut qui va et vient = alerte « intermittent »."""
+        now = now or time.time()
+        code = self.boiler.state("boiler", "core:ErrorCodeState")
+        active = code not in (0, "0", None, "")
+        f = self.setting("fault")
+        if active and (not f or str(f["code"]) != str(code)):
+            if f:
+                self._fault_cleared(f, now)
+            label = self.magellan.fault_label(code) if self.magellan else None
+            f = {"code": code, "label": label, "since": now, "notified": False}
+            self.db.set_setting("fault", f)
+            self.db.log("error", "boiler", f"Défaut chaudière, code {code}" + (f" : {label}" if label else ""), {"code": code})
+        elif not active and f:
+            self._fault_cleared(f, now)
+            self.db.set_setting("fault", None)
+            return
+        if f and not f["notified"] and now - f["since"] >= FAULT_CONFIRM:
+            what = f"Code {f['code']}" + (f" : {f['label']}" if f["label"] else "")
+            self.notifier.send("boiler_error", "Défaut chaudière",
+                               f"{what}, depuis {round((now - f['since']) / 60)} min.", "/#/diagnostic", tag="boiler_error")
+            self.db.set_setting("fault", {**f, "notified": True})
+
+    def _fault_cleared(self, f: dict, now: float) -> None:
+        mins = max(1, round((now - f["since"]) / 60))
+        what = f"Défaut {f['code']}" + (f" ({f['label']})" if f.get("label") else "")
+        if f["notified"]:
+            self.db.log("info", "boiler", f"{what} disparu après {mins} min")
+            self.notifier.send("boiler_error", "Défaut chaudière résolu", f"{what} disparu après {mins} min.",
+                               "/#/diagnostic", tag="boiler_error")
+            return
+        self.db.log("warning", "boiler", f"{what} passager ({mins} min), pas d'alerte envoyée")
+        hist = [t for t in self.setting("fault_brief", []) if now - t < 86400] + [now]
+        self.db.set_setting("fault_brief", hist)
+        last = self.setting("fault_flap_alert_ts")
+        if len(hist) >= 3 and (last is None or now - last > 86400):
+            self.db.set_setting("fault_flap_alert_ts", now)
+            self.notifier.send("boiler_error", "Défaut chaudière intermittent",
+                               f"{what} : apparu {len(hist)} fois en 24 h, à chaque fois quelques minutes.",
+                               "/#/journal", tag="boiler_error")
 
     async def _thermostat_override_started(self) -> None:
         plan = self.plan()
@@ -244,6 +282,7 @@ class Controller:
         b = self.boiler
         if not {"zone", "boiler"} <= set(b.devices):
             return
+        self.check_fault()
         self._adopt_boiler_program()
         now = P.now_local()
         absence = self.absence()
@@ -515,10 +554,36 @@ class Controller:
             self.db.set_setting("absence", a)
 
     # ---------------------------------------------------------------- météo
+    def weather_position(self) -> dict | None:
+        """Adresse de l'installation Cozytouch, sinon la ville choisie à la main (anciennes versions)."""
+        home = self.setting("home_location")
+        if home:
+            return home
+        c = self.cold
+        return {"lat": c["lat"], "lon": c["lon"], "city": None, "source": "manual"} if c["lat"] is not None else None
+
+    async def update_location(self) -> None:
+        """Relit l'adresse de l'installation (compte Cozytouch) au plus une fois par jour."""
+        home = self.setting("home_location")
+        if home and time.time() - home.get("ts", 0) < 86400:
+            return
+        loc, source = None, None
+        try:
+            loc, source = await self.boiler.backend.location(), "overkiz"
+        except Exception as exc:  # noqa: BLE001
+            log.info("adresse Overkiz indisponible : %s", exc)
+        if not loc and self.magellan and self.magellan.address:
+            loc, source = self.magellan.address, "magellan"
+        if loc:
+            if not home or (home["lat"], home["lon"]) != (loc["lat"], loc["lon"]):
+                self.db.log("info", "planning", f"Météo : position de l'installation Cozytouch{' (' + loc['city'] + ')' if loc.get('city') else ''}")
+            self.db.set_setting("home_location", {**loc, "source": source, "ts": time.time()})
+
     async def update_weather(self) -> None:
         """Météo Open-Meteo : actuelle, horaire (stockée) et moyenne des 3 prochains jours."""
-        c = self.cold
-        if c["lat"] is None or c["lon"] is None:
+        await self.update_location()
+        c = self.weather_position()
+        if c is None:
             return
         try:
             async with httpx.AsyncClient(timeout=15) as http:

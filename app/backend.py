@@ -54,6 +54,14 @@ class BackendEvent:
     failure: str | None = None
 
 
+def _location(lat: Any, lon: Any, city: str | None) -> dict | None:
+    try:
+        # Arrondi au km : la météo n'a pas besoin de plus précis.
+        return {"lat": round(float(lat), 2), "lon": round(float(lon), 2), "city": city or None}
+    except (TypeError, ValueError):
+        return None
+
+
 class OverkizBackend:
     def __init__(self, user: str, password: str):
         self._user = user
@@ -126,6 +134,11 @@ class OverkizBackend:
     async def get_state(self, url: str) -> dict[str, Any]:
         return {s.name: s.value for s in await self._client.get_state(url)}
 
+    async def location(self) -> dict | None:
+        """Position de l'installation, saisie à la création du compte Cozytouch (pour la météo)."""
+        loc = getattr(await self._client.get_setup(), "location", None)
+        return _location(loc.latitude, loc.longitude, loc.city) if loc else None
+
     async def execute(self, url: str, commands: list[tuple[str, list]], label: str) -> str:
         from pyoverkiz.models import Action, Command
 
@@ -163,6 +176,9 @@ class FakeBackend:
 
     async def start(self) -> list[DeviceInfo]:
         return copy.deepcopy(self._devices)
+
+    async def location(self) -> dict | None:
+        return _location("48.857", "2.352", "Paris")
 
     async def fetch_events(self) -> list[BackendEvent]:
         # La pièce dérive doucement vers la consigne effective.

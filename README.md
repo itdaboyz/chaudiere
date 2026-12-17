@@ -10,7 +10,7 @@ Un serveur FastAPI tourne en continu (planning, relectures, alertes) et sert une
   Le serveur cale le programme horaire n°1 de la chaudière (3 plages confort par jour au maximum) et réécrit les températures confort et éco à chaque créneau.
   Les formats non documentés (`setTimeProgramById`, dates d'absence) sont détectés automatiquement puis mémorisés : le cloud refuse un mauvais format avant tout effet sur la chaudière.
 - Changements faits au thermostat détectés et respectés, avec bouton « Revenir au planning ».
-- Adaptation au froid selon la météo en ligne (Open-Meteo), sans sonde extérieure ; ville choisie par recherche si la géolocalisation est bloquée.
+- Adaptation au froid selon la météo en ligne (Open-Meteo), sans sonde extérieure ; position prise dans l'adresse de l'installation du compte Cozytouch (choix d'une ville à la main seulement si elle est introuvable).
 - Saison Hiver / Été / Auto : en été le chauffage est coupé et l'eau chaude conservée ; en auto, bascule sur la moyenne des températures extérieures des 3 derniers jours.
 - Filet de sécurité en hiver : si la zone passe en mode « stop » (« chauffage coupé » dans Cozytouch) ou reste éteinte alors que la pièce est sous la consigne, le serveur la remet sur le programme, avec une limite de fréquence.
 
@@ -24,7 +24,7 @@ Un serveur FastAPI tourne en continu (planning, relectures, alertes) et sert une
 - Eau de chauffage (lecture seule de l'API Atlantic « Magellan », celle de l'appli Cozytouch actuelle) : températures de départ, de retour et du corps de chauffe, consigne de départ demandée, consigne d'ambiance appliquée, démarrages du brûleur, signaux de flamme trop faible, libellé Atlantic des codes défaut. Atlantic ne rafraîchit ces valeurs qu'environ toutes les 30 min.
 - Alerte cycles courts : démarrages du brûleur en chauffage par heure, en moyenne sur 24 h, au-delà d'un seuil réglable.
 - Diagnostic : fiche chaudière, connexion de la box, relecture forcée des états, journal de toutes les commandes et de chaque passage on/off de la zone.
-- Notifications push (Web Push) : défaut chaudière, box déconnectée, commande refusée, pièce trop froide, changement au thermostat, cycles courts du brûleur. Chaque alerte se coupe dans Réglages.
+- Notifications push (Web Push) : défaut chaudière (seulement s'il dure 5 min, notification « résolu » quand il disparaît, alerte « intermittent » s'il va et vient), box déconnectée, commande refusée, pièce trop froide, changement au thermostat, cycles courts du brûleur. Chaque alerte se coupe dans Réglages.
 
 ## Architecture
 
