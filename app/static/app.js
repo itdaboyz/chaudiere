@@ -505,12 +505,10 @@ function consoDays(C) {
     hatch: d.today, faded: !d.complete && !d.today,
     title: `${dayName(dOf(d.date))} : ${num(d.total, 1)} kWh${d.today ? " (en cours)" : !d.complete ? " (incomplet)" : ""}`,
   }));
-  const partial = days.some((d) => !d.complete && !d.today);
   const chart = `<div class="card">
     <div class="row" style="font-size:14px"><b>Par jour</b><span class="muted">kWh · depuis le ${dayName(dOf(days[0].date), { day: "numeric", month: "short" })}</span></div>
     ${stackChart(items, { height: 190, line: days.map((d) => d.temp) })}
     ${legend()}
-    <div class="small muted">Touchez un jour pour le détail heure par heure. Aujourd'hui est hachuré (journée en cours)${partial ? ", les jours pâles sont incomplets (relevés manquants)" : ""}.</div>
   </div>`;
 
   let cmp = "";
@@ -542,8 +540,10 @@ function consoDays(C) {
 
   const list = `<div class="card" style="gap:0">
     <div class="row" style="font-size:14px;padding-bottom:6px"><b>Détail des jours</b><span class="muted small">ext. · kWh · €</span></div>
+    <div class="legend small" style="padding-bottom:6px"><span><i style="background:var(--accent)"></i>Chauffage</span><span><i style="background:var(--blue)"></i>Eau chaude (kWh)</span></div>
     ${days.slice().reverse().map((d) => `<button class="dayrow" data-act="conso-day" data-d="${d.date}">
-      <span class="dn">${d.today ? "Aujourd'hui" : dayName(dOf(d.date))}${d.today ? ` <span class="tag">en cours</span>` : !d.complete ? ` <span class="tag" style="background:var(--muted)">incomplet</span>` : ""}</span>
+      <span class="dn">${d.today ? "Aujourd'hui" : dayName(dOf(d.date))}${d.today ? ` <span class="tag">en cours</span>` : !d.complete ? ` <span class="tag" style="background:var(--muted)">incomplet</span>` : ""}
+        <span class="split"><span><i style="background:var(--accent)"></i>${num(d.heating, 0)}</span><span><i style="background:var(--blue)"></i>${num(d.dhw, 1)}</span></span></span>
       <span class="muted">${deg(d.temp)}</span><b>${num(d.total, 0)}</b><span class="muted">${num(d.total * price, 2)}</span>
     </button>`).join("")}
   </div>`;
