@@ -77,7 +77,8 @@ class Notifier:
         key = ALERT_SETTINGS.get(alert)
         return True if key is None else bool(self.db.get_setting(key, DEFAULTS.get(key, True)))
 
-    def send(self, alert: str, title: str, body: str, url: str = "/") -> int:
+    def send(self, alert: str, title: str, body: str, url: str = "/", tag: str | None = None) -> int:
+        """Notification push. Même `tag` : remplace la précédente sur le téléphone au lieu d'en ajouter une."""
         if not self.enabled(alert) or self._vapid is None:
             return 0
         from pywebpush import WebPushException, webpush
@@ -87,7 +88,7 @@ class Notifier:
             try:
                 webpush(
                     subscription_info=json.loads(row["data"]),
-                    data=json.dumps({"title": title, "body": body, "url": url}),
+                    data=json.dumps({"title": title, "body": body, "url": url, "tag": tag}),
                     vapid_private_key=str(self.key_file),
                     vapid_claims={"sub": os.environ.get("VAPID_SUBJECT", "mailto:chaudiere@example.org")},
                     ttl=3600,

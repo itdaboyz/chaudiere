@@ -749,6 +749,8 @@ function viewSettings() {
   const pol = s.override_policy;
   const seg = (v, label) => `<button role="radio" aria-checked="${pol === v}" data-act="policy" data-v="${v}">${label}</button>`;
   const cold = S.planning?.cold || {};
+  // Position météo lue dans le compte Cozytouch : rien à régler ; sinon (pas trouvée), choix à la main.
+  const manualPos = !s.weather_position || s.weather_position.source === "manual";
   return `
   <h1>Réglages</h1>
   <h2 class="sec">Compte et serveur</h2>
@@ -767,17 +769,16 @@ function viewSettings() {
       ${se.mode === "auto" ? `
       <div class="row"><span class="small muted" style="flex:1">Couper au-dessus de <span class="small">(moyenne sur 3 jours)</span></span><label class="numwrap"><input style="width:2.1ch" inputmode="decimal" aria-label="Seuil été" data-season="summer_above" value="${num(se.summer_above, 0)}"><span class="deg">°</span></label></div>
       <div class="row"><span class="small muted" style="flex:1">Rallumer en dessous de</span><label class="numwrap"><input style="width:2.1ch" inputmode="decimal" aria-label="Seuil hiver" data-season="winter_below" value="${num(se.winter_below, 0)}"><span class="deg">°</span></label></div>
-      ${cold.lat == null ? `<span class="small" style="color:var(--red-text)">Renseigne la position pour la météo (en bas de page).</span>` : se.mean3 != null ? `<span class="small muted">Prévu : ${num(se.mean3)}° de moyenne sur les 3 prochains jours.</span>` : ""}` : ""}
+      ${!s.weather_position ? `<span class="small" style="color:var(--red-text)">Renseigne la position pour la météo (en bas de page).</span>` : se.mean3 != null ? `<span class="small muted">Prévu : ${num(se.mean3)}° de moyenne sur les 3 prochains jours.</span>` : ""}` : ""}
     </div>`;
   })()}
-  <h2 class="sec">Tarif et données</h2>
+  <h2 class="sec">Tarif</h2>
   <div class="list">
     ${item("euro", "", "Prix du gaz", "pour la page Conso", `<label class="numwrap"><input style="width:5.2ch" inputmode="decimal" aria-label="Prix du gaz en euros par kWh" data-num="gas_price" value="${num(s.gas_price, 3)}"><span>€/kWh</span></label>`)}
-    ${item("clock", "", "Donnée jugée ancienne après", "pastille orange au-delà", `<label class="numwrap"><input style="width:3ch" inputmode="numeric" aria-label="Minutes" data-num="stale_minutes" value="${s.stale_minutes}"><span>min</span></label>`)}
   </div>
   <h2 class="sec">Notifications</h2>
   <div class="list">
-    ${item("alert", "red", "Défaut chaudière", "", sw("notify_boiler_error", s.notify_boiler_error, "Défaut chaudière"))}
+    ${item("alert", "red", "Défaut chaudière", "s'il dure 5 min, puis quand il disparaît", sw("notify_boiler_error", s.notify_boiler_error, "Défaut chaudière"))}
     ${item("wifi", "red", "Box ou cloud hors ligne", "", sw("notify_gateway", s.notify_gateway, "Box ou cloud hors ligne"))}
     ${item("bell", "red", "Commande refusée", "", sw("notify_command", s.notify_command, "Commande refusée"))}
     ${item("temp", "red", "Pièce trop froide", "sous 16 °C", sw("notify_cold_room", s.notify_cold_room, "Pièce trop froide"))}
@@ -791,12 +792,12 @@ function viewSettings() {
     <div class="seg" role="radiogroup" aria-label="Durée">${seg("until_slot", "Jusqu'au créneau")}${seg("2h", "2 h")}${seg("ignore", "Jamais")}</div>
     <div class="row"><span style="font-size:14px">Me prévenir</span>${sw("notify_thermostat", s.notify_thermostat, "Me prévenir d'un changement au thermostat")}</div>
   </div>
-  <h2 class="sec">Absence et météo</h2>
+  <h2 class="sec">${manualPos ? "Absence et météo" : "Absence"}</h2>
   <div class="list">
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
-    ${item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non définie", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`)}
+    ${manualPos ? item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non trouvée dans le compte Cozytouch", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`) : ""}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.9.0</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.10.0</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
@@ -853,7 +854,7 @@ function sheetCold() {
     ${stepper("cold-th", num(c.threshold), "°C", "Seuil de froid dehors")}
     ${stepper("cold-min", num(c.min_temp), "°", "Ne pas descendre sous")}
     ${stepper("cold-adv", c.advance_min, "min", "Avancer la chauffe du matin", 15)}
-    <div class="small muted">${c.lat == null ? "<b style='color:var(--red-text)'>Position non définie</b> : renseigne-la dans Réglages pour lire la météo." : `Dehors : <b style="color:var(--text)">${S.planning.outside.temp != null ? num(S.planning.outside.temp) + " °C" : "en attente"}</b>${S.planning.cold_active ? " · <b style='color:#1D4ED8'>en train de s'appliquer</b>" : ""}.`}<br>Si la météo est indisponible plus de 3 h, le planning normal reprend.</div>`,
+    <div class="small muted">${!S.planning.position ? "<b style='color:var(--red-text)'>Position non définie</b> : renseigne-la dans Réglages pour lire la météo." : `Dehors : <b style="color:var(--text)">${S.planning.outside.temp != null ? num(S.planning.outside.temp) + " °C" : "en attente"}</b>${S.planning.cold_active ? " · <b style='color:#1D4ED8'>en train de s'appliquer</b>" : ""}.`}<br>Si la météo est indisponible plus de 3 h, le planning normal reprend.</div>`,
     `<div class="actions"><button class="pill" data-act="close">Annuler</button><button class="pill primary" data-act="cold-save">Enregistrer</button></div>`);
 }
 
