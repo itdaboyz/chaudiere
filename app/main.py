@@ -307,13 +307,18 @@ def get_tips() -> dict:
                         hidden=S.db.get_setting("tips_hidden", {}))
 
 
-@app.post("/api/tips/{tip_id}/hide")
-def hide_tip(tip_id: str) -> dict:
-    if not re.fullmatch(r"[a-z_]{1,32}", tip_id):
-        raise HTTPException(400, "Piste inconnue")
+@app.post("/api/tips/{tip_id}/{action}")
+def tip_action(tip_id: str, action: str, body: dict = Body(default={})) -> dict:
+    """hide : masquer 30 jours ; done : appliqué (masqué aussi, et son effet est mesuré ensuite)."""
+    if not re.fullmatch(r"[a-z_]{1,32}", tip_id) or action not in ("hide", "done"):
+        raise HTTPException(400, "Piste ou action inconnue")
     hidden = S.db.get_setting("tips_hidden", {}) or {}
     hidden[tip_id] = time.time()
     S.db.set_setting("tips_hidden", hidden)
+    if action == "done":
+        title = str(body.get("title") or tip_id)[:120]
+        tips.note_change(S.db, f"Conseil appliqué : {title}")
+        S.db.log("info", "planning", f"Conseil appliqué : {title}")
     return {"ok": True}
 
 
@@ -372,6 +377,7 @@ def put_planning(body: dict = Body(...)) -> dict:
     S.db.set_setting("presets", presets)
     S.db.set_setting("week", plan.week)
     S.db.log("info", "planning", "Planning modifié")
+    tips.note_change(S.db, "Planning modifié")
     S.ctl.kick()
     return get_planning()
 

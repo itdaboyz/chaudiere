@@ -75,6 +75,12 @@ CREATE TABLE IF NOT EXISTS burner (
 );
 CREATE INDEX IF NOT EXISTS burner_ts ON burner(kind, ts);
 
+-- Température de la pièce (sonde d'ambiance), relevée toutes les 15 min : inertie de la maison.
+CREATE TABLE IF NOT EXISTS room (
+    ts REAL PRIMARY KEY,
+    temp REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint TEXT PRIMARY KEY,
     data TEXT NOT NULL,

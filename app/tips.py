@@ -30,7 +30,8 @@ def compute(db, price: float, short_cycle: dict | None = None, short_cycle_limit
     now = now or time.time()
     c = Consumption(db)
     days = [d for d in c.days(30) if d["complete"]][-21:]
-    out: dict = {"days": len(days), "needed": MIN_DAYS, "tips": [], "ok": [], "price": price}
+    out: dict = {"days": len(days), "needed": MIN_DAYS, "tips": [], "ok": [], "price": price, "hidden": [],
+                 "effect": None, "total_gain": 0}
     if len(days) < MIN_DAYS:
         return out
     since = datetime.strptime(days[0]["date"], "%Y-%m-%d").astimezone().timestamp()
@@ -115,6 +116,33 @@ def compute(db, price: float, short_cycle: dict | None = None, short_cycle_limit
                           ["Gain", f"~{_fr(gain)} €/mois"]],
                 "action": None})
 
+    # 4. Inertie de la maison (sonde d'ambiance) : éco plus tôt le soir, relance du matin.
+    inn = inertia(db, since, low)
+    per_warm = warm_kwh / warm_h if warm_h else None
+    per_eco = eco_kwh / eco_h if eco_h else None
+    if inn.get("drop_30") is not None and inn["drop_30"] <= 0.4 and per_warm and per_eco is not None:
+        gain = 0.5 * max(0.0, per_warm - per_eco) * MONTH * price
+        if gain >= MIN_GAIN:
+            out["tips"].append({
+                "id": "evening", "icon": "moon", "gain": round(gain, 1),
+                "title": "Passer en éco 30 min plus tôt le soir",
+                "text": f"Après le passage en éco le soir, la pièce ne perd que {_fr(inn['drop_30'])}° la première demi-heure : "
+                        "la maison garde bien la chaleur. Avancer l'éco de 30 min ne se sentirait presque pas.",
+                "stats": [["Baisse en 30 min", f"{_fr(inn['drop_30'])}°"], ["Confort / éco", f"{_fr(per_warm)} / {_fr(per_eco)} kWh/h"],
+                          ["Gain", f"~{_fr(gain)} €/mois"]],
+                "note": f"Mesuré sur {inn['drop_days']} soirs avec la sonde d'ambiance.",
+                "action": "planning"})
+    if inn.get("warmup_min") is not None:
+        w = inn["warmup_min"]
+        out["tips"].append({
+            "id": "morning", "icon": "clock", "gain": None,
+            "title": f"La maison met {w} min à chauffer le matin",
+            "text": f"Il faut {w} min à la pièce pour passer de l'éco au confort (médiane de {inn['warmup_days']} matins). "
+                    f"Démarre le confort {w} min avant l'heure où tu veux avoir chaud, pas plus tôt : "
+                    f"chaque quart d'heure de trop coûte environ {_fr(0.25 * max(0.0, (per_warm or 0) - (per_eco or 0)) * MONTH * price)} € par mois.",
+            "stats": [["Montée", f"{w} min"], ["Dernier départ", inn["warmup_start"]], ["Matins mesurés", str(inn["warmup_days"])]],
+            "action": "planning"})
+
     # Ce qui va déjà bien.
     total = heat_day + dhw_day
     if total and dhw_day / total < 0.15:
@@ -126,6 +154,7 @@ def compute(db, price: float, short_cycle: dict | None = None, short_cycle_limit
     out["hidden"] = [t["id"] for t in out["tips"] if t["id"] in hidden]
     out["tips"] = sorted([t for t in out["tips"] if t["id"] not in hidden], key=lambda t: -(t["gain"] or 0))
     out["total_gain"] = round(sum(t["gain"] or 0 for t in out["tips"]), 1)
+    out["effect"] = effect(db, [d for d in c.days(90) if d["complete"]], price, now)
     return out
 
 
@@ -159,3 +188,85 @@ def _warm_hours(tmean: dict[float, float], ds: list[dict], low: float | None) ->
             tot[dt.hour] += 1
             cnt[dt.hour] += t > low + 0.25
     return [tot[i] > 0 and cnt[i] / tot[i] > 0.5 for i in range(24)]
+
+
+# ------------------------------------------------------------ changements et leur effet
+def note_change(db, label: str, now: float | None = None) -> None:
+    """Retient un changement (planning, conseil appliqué) pour en mesurer l'effet ensuite."""
+    changes = [c for c in db.get_setting("changes", []) or [] if (now or time.time()) - c["ts"] < 90 * 86400]
+    changes.append({"ts": now or time.time(), "label": label})
+    db.set_setting("changes", changes[-20:])
+
+
+def effect(db, days: list[dict], price: float, now: float | None = None) -> dict | None:
+    """Effet du dernier changement : chauffage par degré-jour, jours complets avant (14 j max) contre après."""
+    now = now or time.time()
+    changes = [c for c in db.get_setting("changes", []) or [] if now - c["ts"] < 60 * 86400]
+    if not changes:
+        return None
+    ch = changes[-1]
+    day = datetime.fromtimestamp(ch["ts"]).astimezone().strftime("%Y-%m-%d")
+    # Plusieurs changements le même jour : un seul effet, sous le dernier libellé.
+    full = [d for d in days if d["kwh_dju"]]
+    before = [d for d in full if d["date"] < day][-14:]
+    after = [d for d in full if d["date"] > day]
+    out = {"date": day, "label": ch["label"], "days_after": len(after), "needed": 3}
+    if len(after) < 3 or len(before) < 3:
+        return out
+    b, a = _mean([d["kwh_dju"] for d in before]), _mean([d["kwh_dju"] for d in after])
+    dju = _mean([d["dju"] for d in after])
+    out.update({"before": round(b, 2), "after": round(a, 2), "days_before": len(before),
+                "pct": round(100 * (a - b) / b, 1), "eur_month": round((a - b) * dju * MONTH * price, 1),
+                "provisional": len(after) < 7})
+    return out
+
+
+def _room(db, since: float) -> list[tuple[float, float]]:
+    try:
+        return [(r["ts"], r["temp"]) for r in db.query("SELECT ts, temp FROM room WHERE ts >= ? ORDER BY ts", (since,))]
+    except Exception:  # noqa: BLE001  (vieille base sans la table)
+        return []
+
+
+def _transitions(db, since: float, low: float) -> list[tuple[float, float, bool]]:
+    """Passages éco → confort (True) et confort → éco (False) du planning : (ts, consigne d'arrivée, montée)."""
+    rows = db.query("SELECT ts, target FROM targets WHERE ts >= ? AND target IS NOT NULL AND kind = 'planning' ORDER BY ts",
+                    (since,))
+    out, prev = [], None
+    for r in rows:
+        warm = r["target"] > low + 0.25
+        if prev is not None and warm != prev[1] and r["ts"] - prev[0] < 1800:
+            out.append((r["ts"], r["target"], warm))
+        prev = (r["ts"], warm)
+    return out
+
+
+def inertia(db, since: float, low: float | None) -> dict:
+    """Montée en température le matin (min) et baisse la première demi-heure d'éco le soir (°C)."""
+    if low is None:
+        return {}
+    room = _room(db, since)
+    if len(room) < 20:
+        return {}
+    warmups, drops, starts = [], [], []
+    for ts, target, up in _transitions(db, since, low):
+        hour = datetime.fromtimestamp(ts).astimezone().hour
+        if up and 3 <= hour < 11:
+            first = next((t for t, v in room if ts <= t <= ts + 4 * 3600 and v >= target - 0.2), None)
+            if first is not None:
+                warmups.append((first - ts) / 60)
+                starts.append(ts)
+        elif not up and hour >= 17:
+            at = [v for t, v in room if abs(t - ts) <= 600]
+            later = [v for t, v in room if 1500 <= t - ts <= 2400]
+            if at and later:
+                drops.append(at[0] - later[0])
+    out = {}
+    if len(warmups) >= 3:
+        out["warmup_min"] = round(sorted(warmups)[len(warmups) // 2])
+        out["warmup_days"] = len(warmups)
+        out["warmup_start"] = datetime.fromtimestamp(starts[-1]).astimezone().strftime("%H:%M")
+    if len(drops) >= 3:
+        out["drop_30"] = round(sorted(drops)[len(drops) // 2], 2)
+        out["drop_days"] = len(drops)
+    return out

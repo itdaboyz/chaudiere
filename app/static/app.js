@@ -606,7 +606,13 @@ function tipsCard() {
       <span class="ico">${svg(t.icon)}</span>
       <span class="tb"><span class="tt"><b>${esc(t.title)}</b>${t.gain ? `<b class="g">~${num(t.gain, 0)} €/mois</b>` : ""}</span><span class="small muted">${esc(t.text)}</span></span>
     </button>`;
-  return `<div class="card" style="gap:10px">${head}
+  const E = T.effect;
+  const eff = !E ? "" : E.pct === undefined
+    ? `<div class="small muted">${esc(E.label)} le ${dayName(dOf(E.date), { day: "numeric", month: "short" })} : effet mesuré après 3 jours complets (${E.days_after} pour l'instant).</div>`
+    : `<div class="effect"><span class="small muted">${esc(E.label)} le ${dayName(dOf(E.date), { day: "numeric", month: "short" })}</span>
+        <span>Chauffage à froid égal : ${delta(E.pct)} <span class="muted">(${E.eur_month > 0 ? "+" : "−"}${num(Math.abs(E.eur_month), 0)} €/mois)</span></span>
+        <span class="small muted">${E.days_before} jours avant contre ${E.days_after} après${E.provisional ? ", provisoire jusqu'à 7 jours" : ""}.</span></div>`;
+  return `<div class="card" style="gap:10px">${head}${eff}
     ${T.tips.length ? `${T.total_gain ? `<div class="tipsum"><b>~${num(T.total_gain, 0)} €</b><span>par mois en appliquant ${T.tips.filter((t) => t.gain).length > 1 ? "ces pistes" : "cette piste"}, à froid égal</span></div>` : ""}<div>${T.tips.map(tip).join("")}</div>`
       : `<div class="small muted">Aucune piste à plus de 2 € par mois pour l'instant.</div>`}
     ${T.ok.length ? `<div class="tip ok"><span class="ico">${svg("check")}</span><span class="tb"><b>Déjà bien réglé</b><span class="small muted">${T.ok.map(esc).join(" ")}</span></span></div>` : ""}
@@ -623,7 +629,8 @@ function sheetTip(id) {
       <div class="legend small"><span><i style="background:#9CA3A0"></i>${esc(t.chart.la)}</span><span><i style="background:var(--accent)"></i>${esc(t.chart.lb)}</span></div></div>` : ""}
     <div style="font-size:14px;line-height:1.45">${esc(t.text)}${t.gain ? ` Gain estimé : <b>~${num(t.gain, 0)} € par mois</b> au froid actuel.` : ""}</div>
     ${t.note ? `<div class="small muted">${esc(t.note)}</div>` : ""}`;
-  const footer = `<div class="row" style="justify-content:flex-end;gap:10px"><button class="pill" data-act="tip-hide" data-id="${esc(t.id)}">Masquer ce conseil</button>${t.action === "planning" ? `<a class="pill primary" href="#/planning">Ouvrir le planning</a>` : ""}</div>`;
+  const footer = `<div class="small muted">${t.action === "planning" ? "Quand tu modifies le planning, l'appli mesure l'effet sur ta conso." : "Appliqué ? Dis-le, l'appli mesurera l'effet sur ta conso."}</div>
+    <div class="row" style="justify-content:flex-end;gap:10px"><button class="pill" data-act="tip-hide" data-id="${esc(t.id)}">Masquer</button>${t.action === "planning" ? `<a class="pill primary" href="#/planning">Ouvrir le planning</a>` : `<button class="pill primary" data-act="tip-done" data-id="${esc(t.id)}">C'est fait</button>`}</div>`;
   openSheet(t.title, body, footer);
 }
 
@@ -1082,6 +1089,11 @@ document.addEventListener("click", async (e) => {
     case "conso-mode": S.consoMode = el.dataset.m; return refresh();
     case "conso-day": return sheetConsoDay(el.dataset.d);
     case "tip": return sheetTip(el.dataset.id);
+    case "tip-done": {
+      const t = S.tips?.tips.find((x) => x.id === el.dataset.id);
+      closeSheet();
+      return act(() => api(`/api/tips/${encodeURIComponent(el.dataset.id)}/done`, { method: "POST", body: { title: t?.title } }), "Noté : l'effet sera mesuré dans quelques jours");
+    }
     case "tip-hide": closeSheet(); return act(() => api(`/api/tips/${encodeURIComponent(el.dataset.id)}/hide`, { method: "POST" }), "Conseil masqué pour 30 jours");
     case "jfilter": S.jfilter = el.dataset.q; return refresh();
     case "export": {
