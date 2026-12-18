@@ -7,8 +7,8 @@ Un serveur FastAPI tourne en continu (planning, relectures, alertes) et sert une
 
 **Chauffage**
 - Plusieurs consignes nommées et un planning par jour, sans dérogation : le thermostat reste en mode programme.
-- Boutons + et − de l'accueil : dérogation de la chaudière (visible au thermostat) jusqu'au prochain créneau ; une dérogation faite au thermostat ou dans Cozytouch est repérée (interrupteur ou profil « derogation ») et affichée en violet.
   Le serveur cale le programme horaire n°1 de la chaudière (3 plages confort par jour au maximum) et réécrit les températures confort et éco à chaque créneau.
+- Boutons + et − de l'accueil : dérogation de la chaudière (visible au thermostat) jusqu'au prochain créneau ; une dérogation faite au thermostat ou dans Cozytouch est repérée (interrupteur ou profil « derogation ») et affichée en violet.
   Les formats non documentés (`setTimeProgramById`, dates d'absence) sont détectés automatiquement puis mémorisés : le cloud refuse un mauvais format avant tout effet sur la chaudière.
 - Changements faits au thermostat détectés et respectés, avec bouton « Revenir au planning ».
 - Adaptation au froid selon la météo en ligne (Open-Meteo), sans sonde extérieure ; position prise dans l'adresse de l'installation du compte Cozytouch (choix d'une ville à la main seulement si elle est introuvable).
