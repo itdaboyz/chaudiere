@@ -233,6 +233,9 @@ class FakeBackend:
         dev.states.update(changed)
         if dev.role == "zone":
             st = dev.states
+            if "core:DerogationOnOffState" in changed:
+                on = changed["core:DerogationOnOffState"] == "on"
+                st["io:PassAPCHeatingProfileState"] = changed["io:PassAPCHeatingProfileState"] = "derogation" if on else "comfort"
             if st.get("core:DerogationOnOffState") == "on":
                 tgt = st.get("core:DerogatedTargetTemperatureState")
             elif st.get("io:PassAPCHeatingProfileState") == "eco":

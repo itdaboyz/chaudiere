@@ -154,6 +154,8 @@ def _override_end(ov: dict | None) -> float | None:
     """Heure à laquelle l'appli mettra fin au changement fait au thermostat."""
     if not ov:
         return None
+    if ov.get("source") == "app":
+        return ov["until"]
     policy = S.db.get_setting("override_policy", "until_slot")
     if policy == "2h":
         return ov["since"] + 7200
@@ -223,8 +225,8 @@ def status(request: Request) -> dict:
             "eco": _round(b.state("zone", "core:EcoHeatingTargetTemperatureState")),
             "mode": b.state("zone", "io:PassAPCHeatingModeState"),
             "profile": b.state("zone", "io:PassAPCHeatingProfileState"),
-            "derogation": b.state("zone", "core:DerogationOnOffState") == "on",
-            "derogated_target": _round(b.state("zone", "core:DerogatedTargetTemperatureState")),
+            "derogation": S.ctl.derogation_active(),
+            "derogated_target": _round(S.ctl.derogated_temp()),
             "heating_on": (lambda v: None if v is None else v == "on")(b.state("zone", "core:HeatingOnOffState")),
         },
         "water": S.magellan.status() if S.magellan else None,
@@ -245,7 +247,8 @@ def status(request: Request) -> dict:
         },
         "plan": plan_info,
         "thermostat_override": ({**ov, "until": _override_end(ov)}
-                                if ov and b.state("zone", "core:DerogationOnOffState") == "on" else None),
+                                if ov and (ctl.derogation_active() or (ov.get("source") == "app" and time.time() - ov["since"] < 120))
+                                else None),
         "refresh": b.refresh_status(),
         "season": {**ctl.season, "summer": ctl.summer_active(), "mean3": ctl.outside.get("mean3")},
         "dhw_plan": {**ctl.dhw_plan, "night_now": ctl.dhw_night(now)},
@@ -392,7 +395,7 @@ def put_cold(body: dict = Body(...)) -> dict:
 
 @app.post("/api/setpoint")
 async def setpoint(body: dict = Body(...)) -> dict:
-    return await S.ctl.set_manual(float(body["temp"]))
+    return await S.ctl.set_derogation(float(body["temp"]))
 
 
 @app.post("/api/back-to-planning")
