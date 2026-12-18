@@ -148,14 +148,13 @@ class Controller:
     async def _on_event(self, kind: str, data: dict) -> None:
         if kind == "states" and data["role"] == "zone":
             ch = data["changed"]
-            if "core:DerogationOnOffState" in ch:
-                old, new = ch["core:DerogationOnOffState"]
-                if new == "on":
-                    await self._thermostat_override_started()
-                elif old == "on":
-                    self.db.set_setting("thermostat_override", None)
-                    self.db.log("info", "thermostat", "Fin du changement fait au thermostat, retour au planning")
-                    self.kick()
+            if "core:DerogationOnOffState" in ch or "io:PassAPCHeatingProfileState" in ch:
+                ov = self.setting("thermostat_override")
+                if self.derogation_active():
+                    if not ov:
+                        await self._thermostat_override_started()
+                elif ov:
+                    self._override_ended(ov)
             if "core:HeatingOnOffState" in ch:
                 old, new = ch["core:HeatingOnOffState"]
                 room = self.boiler.state("sensor", "core:TemperatureState")
@@ -231,10 +230,50 @@ class Controller:
                                f"{what} : apparu {len(hist)} fois en 24 h, à chaque fois quelques minutes.",
                                "/#/journal", tag="boiler_error")
 
+    # ----------------------------------------------------------- dérogation
+    def derogation_active(self) -> bool:
+        """Dérogation en cours : l'interrupteur, ou le profil de la zone (seul à bouger chez certains modèles)."""
+        z = self.boiler.state
+        return z("zone", "core:DerogationOnOffState") == "on" or z("zone", "io:PassAPCHeatingProfileState") == "derogation"
+
+    def derogated_temp(self) -> float | None:
+        z = self.boiler.state
+        first = ("core:DerogatedTargetTemperatureState", "core:TargetTemperatureState")
+        if z("zone", "core:DerogationOnOffState") != "on":
+            first = first[::-1]  # profil « derogation » seul : la consigne effective est la plus sûre
+        for name in first:
+            v = z("zone", name)
+            if v is not None:
+                return float(v)
+        return None
+
+    def _override_ended(self, ov: dict) -> None:
+        self.db.set_setting("thermostat_override", None)
+        what = "Fin de la dérogation" if ov.get("source") == "app" else "Fin du changement fait au thermostat"
+        self.db.log("info", "thermostat", f"{what}, retour au planning")
+        self.kick()
+
+    async def set_derogation(self, temp: float) -> dict:
+        """+/- de l'accueil : dérogation de la chaudière (visible au thermostat) jusqu'au prochain créneau."""
+        plan = self.plan()
+        now = P.now_local()
+        _, start = plan.slot_at(now)
+        nxt = plan.next_change(now)
+        until = nxt[1].timestamp() if nxt else time.time() + 3 * 3600
+        temp = round(float(temp) * 2) / 2
+        if not 7.0 <= temp <= 28.0:
+            raise ValueError("Consigne hors plage (7–28 °C)")
+        self.db.set_setting("manual", None)
+        self.db.set_setting("thermostat_override", {"since": time.time(), "slot_start": start.timestamp(), "temp": temp,
+                                                    "source": "app", "until": until})
+        res = await self.boiler.send("zone", [("setDerogatedTargetTemperature", [temp]), ("setDerogationOnOffState", ["on"])],
+                                     f"Dérogation {temp} °C jusqu'à {P.ts_local(until):%H:%M}")
+        return {**res, "until": until}
+
     async def _thermostat_override_started(self) -> None:
         plan = self.plan()
         _, start = plan.slot_at(P.now_local())
-        temp = self.boiler.state("zone", "core:DerogatedTargetTemperatureState")
+        temp = self.derogated_temp()
         ov = {"since": time.time(), "slot_start": start.timestamp(), "temp": temp}
         self.db.set_setting("thermostat_override", ov)
         policy = self.setting("override_policy", "until_slot")
@@ -463,20 +502,33 @@ class Controller:
             return a["temp"], "absence"
         if self.summer_active():
             return None, "summer"
-        if self.boiler.state("zone", "core:DerogationOnOffState") == "on":
-            t = self.boiler.state("zone", "core:DerogatedTargetTemperatureState")
-            return (float(t) if t is not None else None), "thermostat"
+        if self.derogation_active():
+            ov = self.setting("thermostat_override") or {}
+            return self.derogated_temp(), "derogation" if ov.get("source") == "app" else "thermostat"
         want = P.desired_targets(self.plan(), P.now_local(), self.cold_active(), self.cold, self.setting("manual"))
         return want["current"], "manual" if want.get("manual") else "planning"
 
     async def _handle_override(self, plan: P.Plan, now: datetime) -> None:
         b = self.boiler
-        if b.state("zone", "core:DerogationOnOffState") != "on":
-            return
         ov = self.setting("thermostat_override")
+        if not self.derogation_active():
+            # Fin vue sans événement (ou dérogation de l'appli jamais appliquée) : on oublie, après 2 min de marge.
+            if ov and time.time() - ov["since"] > 120 and not b.recent_command("zone", "setDerogationOnOffState", 120):
+                self._override_ended(ov)
+            return
         if not ov:
             await self._thermostat_override_started()
             ov = self.setting("thermostat_override")
+        if ov.get("source") == "app":
+            cur = self.derogated_temp()
+            if cur is not None and abs(cur - ov["temp"]) > 0.1 and not b.recent_command("zone", "setDerogatedTargetTemperature", 300):
+                # Consigne changée ensuite au thermostat : c'est désormais un changement au thermostat.
+                self.db.set_setting("thermostat_override", None)
+                await self._thermostat_override_started()
+                return
+            if time.time() >= ov["until"] and not b.recent_command("zone", "setDerogationOnOffState", 300):
+                await b.send("zone", [("setDerogationOnOffState", ["off"])], "Fin de la dérogation, retour au planning")
+            return
         policy = self.setting("override_policy", "until_slot")
         _, start = plan.slot_at(now)
         end = (
@@ -489,26 +541,10 @@ class Controller:
 
     async def cancel_override(self) -> dict:
         self.db.set_setting("manual", None)
-        if self.boiler.state("zone", "core:DerogationOnOffState") == "on":
+        if self.derogation_active():
             return await self.boiler.send("zone", [("setDerogationOnOffState", ["off"])], "Retour au planning (demandé dans l'appli)")
         self.kick()
         return {"status": "ok"}
-
-    async def set_manual(self, temp: float) -> dict:
-        """+/- de l'accueil : réécrit le niveau en cours jusqu'au prochain créneau."""
-        plan = self.plan()
-        now = P.now_local()
-        cur, _ = plan.slot_at(now)
-        nxt = plan.next_change(now)
-        until = nxt[1].timestamp() if nxt else time.time() + 3 * 3600
-        temp = round(float(temp) * 2) / 2
-        lo, hi = 7.0, 28.0
-        if not lo <= temp <= hi:
-            raise ValueError(f"Consigne hors plage ({lo}–{hi} °C)")
-        self.db.set_setting("manual", {"level": cur.level, "temp": temp, "until": until})
-        self.db.log("info", "planning", f"Consigne manuelle {temp} °C jusqu'à {P.ts_local(until):%H:%M}")
-        await self.reconcile()
-        return {"status": "ok", "until": until}
 
     # ---------------------------------------------------------------- absence
     async def start_absence(self, days: int, return_hm: str, temp: float, dhw_off: bool, start_ts: float | None = None) -> dict:

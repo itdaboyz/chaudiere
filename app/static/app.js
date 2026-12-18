@@ -201,14 +201,14 @@ function viewHome() {
   const ov = st.thermostat_override;
   const ab = st.absence && st.absence.start_ts * 1000 <= Date.now() ? st.absence : null;
   const summer = st.season?.summer && !ab;
-  let target = S.pending ?? (ov ? st.zone.derogated_target : p.target);
+  let target = S.pending ?? (ov ? (ov.source === "app" ? ov.temp : st.zone.derogated_target) : p.target);
   if (ab) target = ab.temp;
   // Confirmé = la chaudière a bien la température du niveau en cours (confort ou éco).
   // La consigne effective n'est pas comparée : elle peut différer de quelques dixièmes.
   const written = p.level === "eco" ? st.zone.eco : st.zone.comfort;
   const confirmed = !ov && !ab && p.target != null && written != null && Math.abs(written - p.target) < 0.05;
   let note = p.slot ? `« ${esc(p.slot.name)} »` : "";
-  if (ov) note = `<span style="color:var(--violet);font-weight:600">réglée au thermostat</span>`;
+  if (ov) note = `<span style="color:var(--violet);font-weight:600">${ov.source === "app" ? "dérogation" : "dérogation au thermostat"}${ov.until ? ` jusqu'à ${hm(ov.until * 1000)}` : ""}</span>`;
   else if (ab) note = "absence";
   else if (p.manual) note = `manuelle jusqu'à ${p.next ? hm(p.next.at) : "—"}`;
   // Rien à dire quand tout va bien : on ne signale que l'attente ou la panne.
@@ -301,13 +301,14 @@ function dhwLine(st) {
 let spTimer = null;
 function changeSetpoint(d) {
   const st = S.status;
-  const base = S.pending ?? (st.thermostat_override ? st.zone.derogated_target : st.plan?.target) ?? 19;
+  const ov = st.thermostat_override;
+  const base = S.pending ?? (ov ? (ov.source === "app" ? ov.temp : st.zone.derogated_target) : st.plan?.target) ?? 19;
   S.pending = Math.min(28, Math.max(7, Math.round((base + d) * 2) / 2));
   render();
   clearTimeout(spTimer);
   spTimer = setTimeout(async () => {
     const temp = S.pending;
-    await act(() => api("/api/setpoint", { method: "POST", body: { temp } }), (r) => `${num(temp)}° jusqu'à ${hm(r.until * 1000)}`);
+    await act(() => api("/api/setpoint", { method: "POST", body: { temp } }), (r) => `Dérogation ${num(temp)}° jusqu'à ${hm(r.until * 1000)}`);
     S.pending = null;
     render();
   }, 1200);
@@ -745,7 +746,7 @@ function viewDiag() {
     ["Consigne effective", deg(z.effective_target)],
     ["Confort / éco", `${deg(z.comfort)} / ${deg(z.eco)}`],
     ["Mode · profil", `${modeFr[z.mode] || z.mode || "—"} · ${z.profile || "—"}`],
-    ["Changement au thermostat", st.thermostat_override ? `<span style="color:var(--violet)">${deg(z.derogated_target)}${st.thermostat_override.until ? ` · jusqu'à ${hm(st.thermostat_override.until * 1000)}` : ""}</span>` : "aucun"],
+    ["Dérogation", st.thermostat_override ? `<span style="color:var(--violet)">${deg(z.derogated_target)} · ${st.thermostat_override.source === "app" ? "depuis l'appli" : "au thermostat"}${st.thermostat_override.until ? ` · jusqu'à ${hm(st.thermostat_override.until * 1000)}` : ""}</span>` : z.derogation ? `<span style="color:var(--violet)">${deg(z.derogated_target)}</span>` : "aucune"],
   ])}
   ${deviceCard("Chaudière", "boiler", [
     ["Code erreur", st.boiler.error_code == 0 ? "0 (aucun)" : `<span style="color:var(--red)">${esc(st.boiler.error_code)}${st.boiler.error_label ? " · " + esc(st.boiler.error_label) : ""}</span>`],
@@ -851,7 +852,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${manualPos ? item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non trouvée dans le compte Cozytouch", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`) : ""}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.11.0</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.12.0</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
