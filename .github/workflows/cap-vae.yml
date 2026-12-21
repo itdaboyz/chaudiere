@@ -1,0 +1,100 @@
+name: Appli Cap VAE
+
+on:
+  push:
+    branches: [main]
+    paths: ["cap-vae/**", ".github/workflows/cap-vae.yml"]
+  pull_request:
+    paths: ["cap-vae/**", ".github/workflows/cap-vae.yml"]
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Une nouvelle poussée sur une PR annule la construction précédente ; sur main, les publications se suivent.
+concurrency:
+  group: cap-vae-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Le titre de la PR devient le message du commit fusionné : il fixe la prochaine version.
+  titre-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Titre au format Conventional Commits
+        env:
+          TITRE: ${{ github.event.pull_request.title }}
+        run: |
+          if [[ ! "$TITRE" =~ ^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-z0-9-]+\))?!?:\ .+ ]]; then
+            echo "::error::Titre « $TITRE » : attendu « type(portée): description », par ex. « feat(cap-vae): rappels du jeudi » ou « fix(cap-vae): lecture du Word »."
+            exit 1
+          fi
+
+  apk:
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cap-vae
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Prochaine version
+        id: version
+        run: |
+          scripts/version.sh
+          v=$(grep '^version=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)
+          echo "### Cap VAE : ${v:-pas de nouvelle version}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clé de signature
+        env:
+          KEYSTORE_B64: ${{ secrets.CAP_VAE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/cap-vae.jks"
+            echo "CAP_VAE_KEYSTORE=$RUNNER_TEMP/cap-vae.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret CAP_VAE_KEYSTORE_B64 absent : APK non signé, pas de version publiée."
+          fi
+
+      - name: Tests et APK
+        env:
+          CAP_VAE_KEYSTORE_PASSWORD: ${{ secrets.CAP_VAE_KEYSTORE_PASSWORD }}
+        run: >
+          ./gradlew --no-daemon testDebugUnitTest assembleRelease
+          -PappVersionName=${{ steps.version.outputs.version }}
+          -PappVersionCode=${{ steps.version.outputs.code }}
+
+      - name: Nommer l'APK
+        run: cp "$(ls app/build/outputs/apk/release/*.apk | head -1)" "cap-vae-${{ steps.version.outputs.version || 'dev' }}.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cap-vae-${{ steps.version.outputs.version || 'dev' }}
+          path: cap-vae/cap-vae-*.apk
+
+      # Sur main : tag + version GitHub avec les notes tirées des commits. L'appli s'y met à jour.
+      - name: Publier la version
+        if: github.ref == 'refs/heads/main' && steps.version.outputs.version != '' && env.CAP_VAE_KEYSTORE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ steps.version.outputs.notes }}
+        run: |
+          tag=${{ steps.version.outputs.tag }}
+          printf '%s\n' "$NOTES" > notes.md
+          gh release create "$tag" "cap-vae-${{ steps.version.outputs.version }}.apk" \
+            --title "Cap VAE ${{ steps.version.outputs.version }}" \
+            --notes-file notes.md \
+            --target "$GITHUB_SHA"
