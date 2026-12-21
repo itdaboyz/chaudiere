@@ -27,10 +27,22 @@ Télécharger l'APK de la dernière version « Cap VAE » dans les *Releases* du
 (autoriser l'installation depuis le navigateur ou le gestionnaire de fichiers). Les versions suivantes se
 proposent dans l'appli.
 
-## Publier une version
+## Versions
 
-1. Augmenter le numéro dans `cap-vae/VERSION`.
-2. Fusionner sur `main` : le workflow *Appli Cap VAE* lance les tests, construit l'APK signé et crée la version.
+Les versions sont calculées toutes seules (SemVer) à partir des messages de commit au format
+[Conventional Commits](https://www.conventionalcommits.org/fr/) qui touchent `cap-vae/`, depuis le dernier tag `cap-vae-vX.Y.Z` :
+
+| Message | Effet |
+|---|---|
+| `feat(cap-vae): …` | version mineure (0.1.0 → 0.2.0) |
+| `fix(cap-vae): …`, `perf(cap-vae): …` | correctif (0.1.0 → 0.1.1) |
+| `feat(cap-vae)!: …` ou `BREAKING CHANGE:` | version majeure (mineure tant qu'on est en 0.x) |
+| `docs`, `test`, `ci`, `chore`, `build`, `style`, `refactor` | pas de nouvelle version |
+
+Les PR étant fusionnées en *squash*, c'est leur **titre** qui compte : le workflow vérifie qu'il respecte ce format.
+À chaque fusion sur `main`, le workflow *Appli Cap VAE* lance les tests, construit l'APK signé, crée le tag et la
+version GitHub avec les notes tirées des commits ; l'appli la propose ensuite en mise à jour.
+`scripts/version.sh` donne la prochaine version en local.
 
 La signature utilise deux secrets du dépôt : `CAP_VAE_KEYSTORE_B64` (keystore PKCS12 en base64, alias `capvae`)
 et `CAP_VAE_KEYSTORE_PASSWORD`. Toujours garder la même clé, sinon Android refuse la mise à jour.

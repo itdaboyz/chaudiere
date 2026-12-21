@@ -6,19 +6,38 @@ on:
     paths: ["cap-vae/**", ".github/workflows/cap-vae.yml"]
   pull_request:
     paths: ["cap-vae/**", ".github/workflows/cap-vae.yml"]
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  # Le titre de la PR devient le message du commit fusionné : il fixe la prochaine version.
+  titre-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Titre au format Conventional Commits
+        env:
+          TITRE: ${{ github.event.pull_request.title }}
+        run: |
+          if [[ ! "$TITRE" =~ ^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-z0-9-]+\))?!?:\ .+ ]]; then
+            echo "::error::Titre « $TITRE » : attendu « type(portée): description », par ex. « feat(cap-vae): rappels du jeudi » ou « fix(cap-vae): lecture du Word »."
+            exit 1
+          fi
+
   apk:
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: cap-vae
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - uses: actions/setup-java@v6
         with:
@@ -27,12 +46,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Version
+      - name: Prochaine version
         id: version
         run: |
-          v=$(tr -d '[:space:]' < VERSION)
-          echo "nom=$v" >> "$GITHUB_OUTPUT"
-          echo "tag=cap-vae-v$v" >> "$GITHUB_OUTPUT"
+          scripts/version.sh
+          v=$(grep '^version=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)
+          echo "### Cap VAE : ${v:-pas de nouvelle version}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clé de signature
         env:
@@ -48,30 +67,29 @@ jobs:
       - name: Tests et APK
         env:
           CAP_VAE_KEYSTORE_PASSWORD: ${{ secrets.CAP_VAE_KEYSTORE_PASSWORD }}
-        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease -PappVersionName=${{ steps.version.outputs.nom }}
+        run: >
+          ./gradlew --no-daemon testDebugUnitTest assembleRelease
+          -PappVersionName=${{ steps.version.outputs.version }}
+          -PappVersionCode=${{ steps.version.outputs.code }}
 
       - name: Nommer l'APK
-        run: |
-          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          cp "$apk" "cap-vae-${{ steps.version.outputs.nom }}.apk"
+        run: cp "$(ls app/build/outputs/apk/release/*.apk | head -1)" "cap-vae-${{ steps.version.outputs.version || 'dev' }}.apk"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: cap-vae-${{ steps.version.outputs.nom }}
-          path: cap-vae/cap-vae-${{ steps.version.outputs.nom }}.apk
+          name: cap-vae-${{ steps.version.outputs.version || 'dev' }}
+          path: cap-vae/cap-vae-*.apk
 
-      # Sur main : publie la version si elle n'existe pas encore (l'appli s'y met à jour).
+      # Sur main : tag + version GitHub avec les notes tirées des commits. L'appli s'y met à jour.
       - name: Publier la version
-        if: github.ref == 'refs/heads/main' && env.CAP_VAE_KEYSTORE != ''
+        if: github.ref == 'refs/heads/main' && steps.version.outputs.version != '' && env.CAP_VAE_KEYSTORE != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ steps.version.outputs.notes }}
         run: |
           tag=${{ steps.version.outputs.tag }}
-          if gh release view "$tag" > /dev/null 2>&1; then
-            echo "La version $tag existe déjà : augmenter cap-vae/VERSION pour en publier une nouvelle."
-          else
-            gh release create "$tag" "cap-vae-${{ steps.version.outputs.nom }}.apk" \
-              --title "Cap VAE ${{ steps.version.outputs.nom }}" \
-              --notes "Appli Android Cap VAE. Installer l'APK sur le téléphone ; les versions suivantes se proposent dans l'appli." \
-              --target "$GITHUB_SHA"
-          fi
+          printf '%s\n' "$NOTES" > notes.md
+          gh release create "$tag" "cap-vae-${{ steps.version.outputs.version }}.apk" \
+            --title "Cap VAE ${{ steps.version.outputs.version }}" \
+            --notes-file notes.md \
+            --target "$GITHUB_SHA"

@@ -6,12 +6,10 @@ plugins {
     id("io.github.takahirom.roborazzi")
 }
 
-// Version : passée par la CI depuis le tag cap-vae-vX.Y.Z, sinon valeur de dev.
-val appVersionName = (findProperty("appVersionName") as String?)
-    ?: rootProject.file("VERSION").readText().trim()
-val appVersionCode = appVersionName.split(".").map { it.toIntOrNull() ?: 0 }
-    .let { (it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 } }
-    .coerceAtLeast(1)
+// Version : calculée par la CI depuis l'historique Git (scripts/version.sh, Conventional Commits).
+// En local : version de développement.
+val appVersionName = (findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "0.0.0-dev"
+val appVersionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
 
 android {
     namespace = "fr.capvae"
