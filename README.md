@@ -3,6 +3,8 @@
 Webapp auto-hébergée pour piloter une chaudière Atlantic Naema 2 Duo via l'API cloud Cozytouch (Overkiz), à la place de l'appli Cozytouch.
 Un serveur FastAPI tourne en continu (planning, relectures, alertes) et sert une interface PWA installable sur le téléphone.
 
+Le dossier [`cap-vae/`](cap-vae/README.md) contient un autre projet, indépendant : une appli Android pour suivre l'écriture d'un livret de VAE.
+
 ## Fonctionnalités
 
 **Chauffage**
