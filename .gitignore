@@ -4,3 +4,6 @@ __pycache__/
 .venv/
 .env
 data/
+
+# Code de l'appli Android (le dossier data/ du serveur reste ignoré)
+!cap-vae/app/src/main/java/fr/capvae/data/
