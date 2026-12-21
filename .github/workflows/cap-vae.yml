@@ -12,6 +12,11 @@ on:
 permissions:
   contents: write
 
+# Une nouvelle poussée sur une PR annule la construction précédente ; sur main, les publications se suivent.
+concurrency:
+  group: cap-vae-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Le titre de la PR devient le message du commit fusionné : il fixe la prochaine version.
   titre-pr:
