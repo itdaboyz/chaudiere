@@ -204,8 +204,7 @@ summary::-webkit-details-marker { display: none; }
 .setpoint .v.sp-dn { animation: spDn .35s ease-out; }
 @keyframes spUp { from { transform: translateY(50%); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes spDn { from { transform: translateY(-50%); opacity: 0; } to { transform: none; opacity: 1; } }
-.linkdel { display: flex; align-items: center; justify-content: center; gap: 6px; align-self: center; margin: 0 auto 4px; min-height: 44px; padding: 0 16px; border: none; border-radius: 999px; background: none; color: var(--red-text); font-size: 14px; }
-.linkdel.armed { background: var(--red-bg); font-weight: 600; }
+.trashbtn { background: var(--soft); border: none; color: var(--red-text); margin-right: 8px; }
 @media (prefers-reduced-motion: reduce) {
   .bgl, .odo > span, .big-temp .delta, .badge .dot.ripple, .setpoint.halo, .setpoint .v { animation: none !important; transition: none !important; }
   .big-temp .delta { opacity: 1; }

@@ -915,13 +915,13 @@ function viewSettings() {
 }
 
 // -------------------------------------------------------------- fenêtres
-function openSheet(title, body, footer = "") {
+function openSheet(title, body, footer = "", tools = "") {
   closeSheet();
   const o = document.createElement("div");
   o.className = "overlay";
   o.id = "sheet";
   o.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="grip"></div>
-    <div class="row"><h2>${esc(title)}</h2><button class="round sm" style="background:var(--soft);border:none" aria-label="Fermer" data-act="close">${svg("close")}</button></div>
+    <div class="row"><h2 style="flex:1">${esc(title)}</h2>${tools}<button class="round sm" style="background:var(--soft);border:none" aria-label="Fermer" data-act="close">${svg("close")}</button></div>
     ${body}${footer}</div>`;
   o.addEventListener("click", (e) => { if (e.target === o) closeSheet(); });
   document.body.appendChild(o);
@@ -979,16 +979,8 @@ function slotEndText(day, i, start) {
   return next ? `<b style="color:var(--text)">${next}</b>, début du créneau suivant` : `<b style="color:var(--text)">minuit</b>, fin de la journée`;
 }
 
-// Suppression à part, loin d'« Enregistrer », et en deux temps : le premier appui demande confirmation.
-const delButton = (act, attrs, label) => `<button class="linkdel" data-act="${act}" ${attrs} data-label="${esc(label)}">${svg("trash", 16)}${esc(label)}</button>`;
-function armDelete(el) {
-  if (el.dataset.armed) return true;
-  el.dataset.armed = "1";
-  el.classList.add("armed");
-  el.lastChild.textContent = "Toucher encore pour supprimer";
-  setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; el.classList.remove("armed"); el.lastChild.textContent = el.dataset.label; } }, 4000);
-  return false;
-}
+// Suppression en icône corbeille près de la croix, loin d'« Enregistrer », avec confirmation.
+const delButton = (act, attrs, label) => `<button class="round sm trashbtn" aria-label="${esc(label)}" title="${esc(label)}" data-act="${act}" ${attrs}>${svg("trash", 20)}</button>`;
 
 function sheetSlot(i) {
   const P = S.planning;
@@ -999,7 +991,8 @@ function sheetSlot(i) {
     <div class="row"><span style="font-size:14px">Fin</span><span class="small muted" id="slot-end" style="text-align:right">${slotEndText(day, i, s.start)}</span></div>
     <div class="chips" role="radiogroup" aria-label="Consigne">${P.presets.map((p) => `<button class="chip" role="radio" aria-checked="${p.id === s.preset}" style="${p.id === s.preset ? "border:2px solid var(--accent);background:var(--accent-bg);font-weight:600" : ""}" data-act="slot-preset" data-id="${esc(p.id)}"><span class="sw" style="background:${p.color}"></span>${esc(p.name)} ${deg(p.temp)}</button>`).join("")}</div>
     <input type="hidden" id="slot-preset" value="${esc(s.preset)}">`,
-    `${i > 0 ? delButton("slot-del", `data-i="${i}"`, "Supprimer ce créneau") : ""}<div class="actions"><button class="pill" data-act="close">Annuler</button><button class="pill primary" data-act="slot-save" data-i="${i}">Enregistrer</button></div>`);
+    `<div class="actions"><button class="pill" data-act="close">Annuler</button><button class="pill primary" data-act="slot-save" data-i="${i}">Enregistrer</button></div>`,
+    i > 0 ? delButton("slot-del", `data-i="${i}" data-start="${esc(s.start)}"`, "Supprimer ce créneau") : "");
 }
 
 function sheetPreset(id) {
@@ -1009,7 +1002,8 @@ function sheetPreset(id) {
     ${stepper("pr-temp", num(p.temp), "°", "Température")}
     <div class="row"><span style="font-size:14px">Couleur</span><div class="chips" role="radiogroup" aria-label="Couleur">${COLORS.map((c) => `<button role="radio" aria-checked="${c === p.color}" aria-label="${c}" data-act="pr-color" data-c="${c}" style="width:32px;height:32px;border-radius:50%;background:${c};border:${c === p.color ? "3px solid var(--text)" : "none"}"></button>`).join("")}</div></div>
     <input type="hidden" id="pr-color" value="${p.color}">`,
-    `${id ? delButton("pr-del", `data-id="${esc(id)}"`, "Supprimer cette consigne") : ""}<div class="actions"><button class="pill" data-act="close">Annuler</button><button class="pill primary" data-act="pr-save" data-id="${esc(id)}">Enregistrer</button></div>`);
+    `<div class="actions"><button class="pill" data-act="close">Annuler</button><button class="pill primary" data-act="pr-save" data-id="${esc(id)}">Enregistrer</button></div>`,
+    id ? delButton("pr-del", `data-id="${esc(id)}" data-name="${esc(p.name)}"`, "Supprimer cette consigne") : "");
 }
 
 function sheetDhw() {
@@ -1129,7 +1123,7 @@ document.addEventListener("click", async (e) => {
       return savePlanning(P.presets, week);
     }
     case "slot-del": {
-      if (!armDelete(el)) return;
+      if (!confirm(`Supprimer le créneau de ${el.dataset.start} ?`)) return;
       const week = structuredClone(P.week);
       week[String(day)].splice(+el.dataset.i, 1);
       return savePlanning(P.presets, week, "Créneau supprimé");
@@ -1150,7 +1144,7 @@ document.addEventListener("click", async (e) => {
     case "pr-del": {
       const used = Object.values(P.week).some((d) => d.some((s) => s.preset === el.dataset.id));
       if (used) return toast("Cette consigne est utilisée dans le planning", true);
-      if (!armDelete(el)) return;
+      if (!confirm(`Supprimer la consigne « ${el.dataset.name} » ?`)) return;
       return savePlanning(P.presets.filter((p) => p.id !== el.dataset.id), P.week, "Consigne supprimée");
     }
     case "copy-day": return sheetCopy();
