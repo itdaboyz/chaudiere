@@ -234,6 +234,9 @@ class Magellan:
         self.notifier.send("short_cycle", "Cycles courts du brûleur",
                            f"{num(r['per_hour'])} démarrages/h en moyenne. Voir Diagnostic.", "/#/diagnostic")
 
+    def fresh(self, max_age: float = 3 * POLL) -> bool:
+        return self.last_ok is not None and time.time() - self.last_ok < max_age
+
     def fault_label(self, code: Any) -> str | None:
         """Libellé Atlantic d'un code défaut, si la table du modèle en donne un."""
         if self.data is None:

@@ -26,6 +26,7 @@ Un serveur FastAPI tourne en continu (planning, relectures, alertes) et sert une
 - Eau de chauffage (lecture seule de l'API Atlantic « Magellan », celle de l'appli Cozytouch actuelle) : températures de départ, de retour et du corps de chauffe, consigne de départ demandée, consigne d'ambiance appliquée, démarrages du brûleur, signaux de flamme trop faible, libellé Atlantic des codes défaut. Atlantic ne rafraîchit ces valeurs qu'environ toutes les 30 min.
 - Alerte cycles courts : démarrages du brûleur en chauffage par heure, en moyenne sur 24 h, au-delà d'un seuil réglable.
 - Diagnostic : fiche chaudière, connexion de la box, relecture forcée des états, journal de toutes les commandes et de chaque passage on/off de la zone.
+- Défaut chaudière affiché en rouge en tête de l'accueil dès qu'il apparaît (code Overkiz, ou code Magellan si Overkiz dit 0), avec le libellé Atlantic et quoi faire.
 - Notifications push (Web Push) : défaut chaudière (seulement s'il dure 5 min, notification « résolu » quand il disparaît, alerte « intermittent » s'il va et vient), box déconnectée, commande refusée, pièce trop froide, changement au thermostat, cycles courts du brûleur. Chaque alerte se coupe dans Réglages.
 
 ## Architecture

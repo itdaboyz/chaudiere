@@ -54,3 +54,15 @@ def test_flapping_fault_alerts_once(tmp_path):
         st["code"] = 0
         ctl.check_fault(now=10000 + i * 1000 + 60)
     assert ctl.notifier.sent == ["Défaut chaudière intermittent"]
+
+
+def test_magellan_fault_when_overkiz_says_zero(tmp_path):
+    import time as _t
+    ctl, st = make(tmp_path)
+    ctl.magellan = SimpleNamespace(data={"values": {"error": (57.0, 0)}}, fresh=lambda: True,
+                                   fault_label=lambda c: "Manque d'eau")
+    assert ctl.fault_code() == 57
+    ctl.check_fault(now=1000)
+    assert ctl.setting("fault")["label"] == "Manque d'eau"
+    ctl.magellan.fresh = lambda: False  # donnée Magellan trop vieille : ignorée
+    assert ctl.fault_code() is None

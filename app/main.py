@@ -150,6 +150,16 @@ def _version(v: Any) -> Any:
         return v
 
 
+def _fault() -> dict | None:
+    """Défaut en cours (code, libellé Atlantic, depuis quand) pour le bandeau de l'accueil."""
+    code = S.ctl.fault_code()
+    if code is None:
+        return None
+    f = S.db.get_setting("fault") or {}
+    since = f.get("since") if str(f.get("code")) == str(code) else None
+    return {"code": code, "label": S.magellan.fault_label(code) if S.magellan else None, "since": since}
+
+
 def _override_end(ov: dict | None) -> float | None:
     """Heure à laquelle l'appli mettra fin au changement fait au thermostat."""
     if not ov:
@@ -232,6 +242,7 @@ def status(request: Request) -> dict:
         "water": S.magellan.status() if S.magellan else None,
         "boiler": {
             "error_code": b.state("boiler", "core:ErrorCodeState"),
+            "fault": _fault(),
             "error_label": S.magellan.fault_label(b.state("boiler", "core:ErrorCodeState")) if S.magellan else None,
             "operating_mode": b.state("boiler", "io:PassAPCOperatingModeState"),
             "rssi": b.state("boiler", "core:RSSILevelState"),
