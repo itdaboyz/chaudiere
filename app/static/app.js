@@ -217,16 +217,12 @@ function odometer(text, prev) {
     return `<span class="odo"><span style="transform:translateY(-${from}em)"${from !== +c ? ` data-to="transform:translateY(-${c}em)"` : ""}>${"0123456789".split("").map((d) => `<span>${d}</span>`).join("")}</span></span>`;
   }).join("");
 }
-// Petite flamme dont le contour ondule (bruit SVG qui monte), à la place de la flèche « en chauffe ».
+// Petite flamme dont le contour ondule en montant, sans aller-retour : le bruit SVG défile vers le haut.
+// Deux copies décalées d'une demi-période ; celle du dessus s'efface au moment où la sienne reboucle,
+// et couvre celle du dessous quand c'est son tour : le mouvement paraît continu.
 function flame(size = 34) {
-  const v = reduceMotion() ? "0;0;0" : "0;-14;0";
-  return `<svg class="flame" width="${size}" height="${size}" viewBox="-2 -2 28 28" aria-hidden="true" style="overflow:visible">
-    <defs><linearGradient id="flg" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#F97316"/><stop offset="1" stop-color="#FBBF24"/></linearGradient>
-    <filter id="flw" filterUnits="userSpaceOnUse" x="-6" y="-6" width="36" height="60"><feTurbulence type="fractalNoise" baseFrequency="0.09 0.16" numOctaves="2" seed="3" result="n"/>
-    <feOffset in="n" dy="0" result="m"><animate attributeName="dy" values="${v}" dur="3.2s" repeatCount="indefinite"/></feOffset>
-    <feDisplacementMap in="SourceGraphic" in2="m" scale="1.6" xChannelSelector="R" yChannelSelector="G"/></filter></defs>
-    <g filter="url(#flw)"><path fill="url(#flg)" d="M12 2.5c.6 3 2.4 4.6 3.9 6.3C17.3 10.4 18.5 12.3 18.5 15a6.5 6.5 0 0 1-13 0c0-2.2 1-3.8 2.2-5 .2 1.4.9 2.4 1.9 2.9C9.3 9.3 10.3 5.5 12 2.5z"/>
-    <path fill="#FEF3C7" opacity=".85" d="M12 11c.4 1.6 1.3 2.4 2 3.3.6.8 1 1.6 1 2.5a3 3 0 0 1-6 0c0-1.2.6-2 1.3-2.7.2.7.6 1.1 1.1 1.3-.1-1.6.1-3 .6-4.4z"/></g></svg>`;
+  const still = reduceMotion();
+  return `<svg class="flame" width="${size}" height="${size}" viewBox="-2 -2 28 28" aria-hidden="true" style="overflow:visible"><defs><linearGradient id="flg" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#F97316"/><stop offset="1" stop-color="#FBBF24"/></linearGradient><filter id="flw1" filterUnits="userSpaceOnUse" x="-6" y="-6" width="36" height="96"><feTurbulence type="fractalNoise" baseFrequency="0.09 0.16" numOctaves="2" seed="3" result="n"/><feOffset in="n" dy="0" result="m">${still ? "" : `<animate attributeName="dy" from="0" to="-60" dur="6s" begin="0s" repeatCount="indefinite"/>`}</feOffset><feDisplacementMap in="SourceGraphic" in2="m" scale="1.6" xChannelSelector="R" yChannelSelector="G"/></filter><filter id="flw2" filterUnits="userSpaceOnUse" x="-6" y="-6" width="36" height="96"><feTurbulence type="fractalNoise" baseFrequency="0.09 0.16" numOctaves="2" seed="3" result="n"/><feOffset in="n" dy="0" result="m">${still ? "" : `<animate attributeName="dy" from="0" to="-60" dur="6s" begin="-3.0s" repeatCount="indefinite"/>`}</feOffset><feDisplacementMap in="SourceGraphic" in2="m" scale="1.6" xChannelSelector="R" yChannelSelector="G"/></filter></defs><g filter="url(#flw1)"><path fill="url(#flg)" d="M12 2.5c.6 3 2.4 4.6 3.9 6.3C17.3 10.4 18.5 12.3 18.5 15a6.5 6.5 0 0 1-13 0c0-2.2 1-3.8 2.2-5 .2 1.4.9 2.4 1.9 2.9C9.3 9.3 10.3 5.5 12 2.5z"/><path fill="#FEF3C7" opacity=".85" d="M12 11c.4 1.6 1.3 2.4 2 3.3.6.8 1 1.6 1 2.5a3 3 0 0 1-6 0c0-1.2.6-2 1.3-2.7.2.7.6 1.1 1.1 1.3-.1-1.6.1-3 .6-4.4z"/></g><g filter="url(#flw2)">${still ? "" : `<animate attributeName="opacity" values="1;0;1" dur="6s" repeatCount="indefinite"/>`}<path fill="url(#flg)" d="M12 2.5c.6 3 2.4 4.6 3.9 6.3C17.3 10.4 18.5 12.3 18.5 15a6.5 6.5 0 0 1-13 0c0-2.2 1-3.8 2.2-5 .2 1.4.9 2.4 1.9 2.9C9.3 9.3 10.3 5.5 12 2.5z"/><path fill="#FEF3C7" opacity=".85" d="M12 11c.4 1.6 1.3 2.4 2 3.3.6.8 1 1.6 1 2.5a3 3 0 0 1-6 0c0-1.2.6-2 1.3-2.7.2.7.6 1.1 1.1 1.3-.1-1.6.1-3 .6-4.4z"/></g></svg>`;
 }
 
 // ------------------------------------------------------------------ accueil
