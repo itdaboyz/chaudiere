@@ -192,8 +192,8 @@ class Controller:
         """Défaut chaudière : alerte seulement s'il dure (FAULT_CONFIRM), notification « résolu » qui remplace
         l'alerte quand il disparaît, nouvelle alerte s'il revient ; défaut qui va et vient = alerte « intermittent »."""
         now = now or time.time()
-        code = self.boiler.state("boiler", "core:ErrorCodeState")
-        active = code not in (0, "0", None, "")
+        code = self.fault_code()
+        active = code is not None
         f = self.setting("fault")
         if active and (not f or str(f["code"]) != str(code)):
             if f:
@@ -211,6 +211,17 @@ class Controller:
             self.notifier.send("boiler_error", "Défaut chaudière",
                                f"{what}, depuis {round((now - f['since']) / 60)} min.", "/#/diagnostic", tag="boiler_error")
             self.db.set_setting("fault", {**f, "notified": True})
+
+    def fault_code(self) -> Any:
+        """Code défaut en cours : celui d'Overkiz, sinon celui de Magellan (l'un peut traîner sur l'autre)."""
+        code = self.boiler.state("boiler", "core:ErrorCodeState")
+        if code in (0, "0", 0.0, None, ""):
+            code = None
+            if self.magellan and self.magellan.data and self.magellan.fresh():
+                v = self.magellan.data["values"].get("error", (None, None))[0]
+                if v:
+                    code = int(v) if float(v).is_integer() else v
+        return code
 
     def _fault_cleared(self, f: dict, now: float) -> None:
         mins = max(1, round((now - f["since"]) / 60))

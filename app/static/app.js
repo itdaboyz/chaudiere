@@ -223,7 +223,8 @@ function viewHome() {
   // Une grande flèche à côté de la température : ↗ ça chauffe, ↘ ça redescend. Rien quand c'est à température.
   const stopped = !summer && !ab && !offline && st.zone && st.zone.mode === "stop";
   const heatOff = stopped || (!summer && !ab && !offline && st.zone && st.zone.heating_on === false);
-  const arrow = summer || heatOff || diff == null || offline ? ""
+  const arrow = st.boiler?.fault && !offline ? `<span class="trend" style="color:var(--red)" title="Défaut chaudière" aria-label="Défaut chaudière">${svg("alert", 40)}</span>`
+    : summer || heatOff || diff == null || offline ? ""
     : diff < -0.2 ? `<span class="trend up" title="En chauffe${trend != null && trend > 0.05 ? `, +${num(trend)}°/h` : ""}" aria-label="En chauffe">${svg("up", 40)}</span>`
     : diff > 0.5 ? `<span class="trend down" title="Redescend" aria-label="Redescend">${svg("down", 40)}</span>` : "";
 
@@ -231,12 +232,21 @@ function viewHome() {
   const nextLine = ab ? `reprise du planning ${dayName(ab.end_ts * 1000)} à ${hm(ab.end_ts * 1000)}`
     : p.next ? `${esc(p.next.preset.name)} ${deg(p.next.temp)} à ${hm(p.next.at)}` : "—";
 
-  let banners = dryRunBanner(st);
+  // Un défaut peut tout arrêter : il passe avant tout le reste, en rouge, dès qu'il apparaît.
+  const F = st.boiler?.fault;
+  let banners = "";
+  if (F) {
+    banners += `<div class="banner err fault" role="alert">
+      <div class="row" style="justify-content:flex-start;gap:10px">${svg("alert", 22)}<b style="font-size:16px">Défaut chaudière · code ${esc(F.code)}</b></div>
+      <div>${F.label ? esc(F.label) : "Défaut non décrit par Atlantic"}${F.since ? ` · depuis ${hm(F.since * 1000)}` : ""}</div>
+      <div class="actions"><a href="#/diagnostic" class="pill" style="border-color:var(--red);color:var(--red-text)">Diagnostic</a><a href="#/journal" class="pill" style="border-color:var(--red);color:var(--red-text)">Journal</a></div></div>`;
+  }
+  banners += dryRunBanner(st);
   if (offline) {
     banners += `<div class="banner err" role="alert"><div><b>${!st.connection.cloud ? "Le cloud Cozytouch ne répond plus." : "La box Cozytouch ne répond plus."}</b> La chaudière garde la dernière consigne reçue.</div>
       <div class="actions"><a href="#/diagnostic" class="pill" style="border-color:var(--red);color:var(--red-text)">Diagnostic</a><button class="pill danger" data-act="refresh">Réessayer</button></div></div>`;
   }
-  if (stopped || (heatOff && diff != null && diff < -0.1)) {
+  if (!F && (stopped || (heatOff && diff != null && diff < -0.1))) {
     banners += `<div class="banner err" role="alert"><div><b>Chauffage ${stopped ? "à l'arrêt" : "coupé"}</b>${stopped ? " (mode stop)" : " alors que la pièce est sous la consigne"}. L'appli le rallume d'elle-même${stopped ? "" : " au bout de 5 min"}.</div>
       <div class="actions"><button class="pill danger" data-act="heating-on">Rallumer</button></div></div>`;
   }
@@ -749,7 +759,7 @@ function viewDiag() {
     ["Dérogation", st.thermostat_override ? `<span style="color:var(--violet)">${deg(z.derogated_target)} · ${st.thermostat_override.source === "app" ? "depuis l'appli" : "au thermostat"}${st.thermostat_override.until ? ` · jusqu'à ${hm(st.thermostat_override.until * 1000)}` : ""}</span>` : z.derogation ? `<span style="color:var(--violet)">${deg(z.derogated_target)}</span>` : "aucune"],
   ])}
   ${deviceCard("Chaudière", "boiler", [
-    ["Code erreur", st.boiler.error_code == 0 ? "0 (aucun)" : `<span style="color:var(--red)">${esc(st.boiler.error_code)}${st.boiler.error_label ? " · " + esc(st.boiler.error_label) : ""}</span>`],
+    ["Code erreur", !st.boiler.fault ? "0 (aucun)" : `<span style="color:var(--red)">${esc(st.boiler.fault.code)}${st.boiler.fault.label ? " · " + esc(st.boiler.fault.label) : ""}${st.boiler.error_code == 0 || st.boiler.error_code == null ? " (vu par Magellan)" : ""}</span>`],
     ["Fonctionnement", { heating: "chauffage", stop: "arrêt", dhw: "eau chaude seule" }[st.boiler.operating_mode] || esc(st.boiler.operating_mode)],
     ["Demande de chauffe", z.heating_on ? "oui" : st.season?.summer ? "non (mode été)" : "non"],
     ["Signal radio", `${esc(st.boiler.rssi_level)} (${num(st.boiler.rssi, 0)})`],
@@ -852,7 +862,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${manualPos ? item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non trouvée dans le compte Cozytouch", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`) : ""}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.12.0</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.12.1</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
