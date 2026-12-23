@@ -91,4 +91,4 @@ def test_days_without_consumption_are_listed(tmp_path):
     days = Consumption(db).days(6)
     zero = [d for d in days if d["date"] == (midnight - timedelta(days=2)).strftime("%Y-%m-%d")]
     assert zero and zero[0]["heating"] < 0.5 and zero[0]["complete"]  # seul le débord du relevé de minuit
-    assert len(days) == 5
+    assert len(days) == 6  # du jour du 1er relevé (23 h 45) à aujourd'hui
