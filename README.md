@@ -20,7 +20,8 @@ Un serveur FastAPI tourne en continu (planning, relectures, alertes) et sert une
 - Eau chaude : cibles confort et éco, éco ou coupée la nuit, boost.
 
 **Suivi**
-- Accueil : température de la pièce colorée selon l'écart à la consigne, tendance, badge « En chauffe » déduit.
+- Accueil : température de la pièce colorée selon l'écart à la consigne (ardoise en dessous, sarcelle à la consigne) sur un fond pastel qui suit le même écart, petite flamme animée quand ça chauffe. À chaque relecture les chiffres roulent vers la nouvelle valeur et l'écart s'affiche un instant ; la consigne glisse au +/− et un halo confirme l'envoi. Animations coupées si le téléphone demande moins d'animations.
+- Couleurs : sarcelle = chauffage et appli, bleu = eau chaude, ardoise = éco et froid, violet = thermostat, rouge = défaut, ambre = avertissement.
 - Consommation de gaz (chauffage, eau chaude) et coût selon le prix du kWh : jour par jour avec la température extérieure, détail heure par heure de chaque journée, semaine contre semaine ramenée au froid (degrés-jours), vue par mois.
 - Pistes d'économie calculées sur les relevés, à froid égal : demi-degré de confort en moins, surcoût du week-end (profil horaire comparé à la semaine), cycles courts du brûleur, éco plus tôt le soir et relance du matin (d'après la sonde d'ambiance) ; chacune chiffrée en €/mois et masquable 30 jours. Après un changement de planning ou un conseil appliqué, l'effet réel est mesuré (chauffage par degré-jour avant/après).
 - Eau de chauffage (lecture seule de l'API Atlantic « Magellan », celle de l'appli Cozytouch actuelle) : températures de départ, de retour et du corps de chauffe, consigne de départ demandée, consigne d'ambiance appliquée, démarrages du brûleur, signaux de flamme trop faible, libellé Atlantic des codes défaut. Atlantic ne rafraîchit ces valeurs qu'environ toutes les 30 min.

@@ -22,7 +22,7 @@ DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sun
 
 DEFAULT_PRESETS = [
     {"id": "confort", "name": "Confort", "temp": 20.0, "color": "#0F766E"},
-    {"id": "eco", "name": "Éco", "temp": 18.0, "color": "#60A5FA"},
+    {"id": "eco", "name": "Éco", "temp": 18.0, "color": "#64748B"},
 ]
 
 

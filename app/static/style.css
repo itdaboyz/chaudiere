@@ -5,7 +5,7 @@
   --red: #B91C1C; --red-bg: #FEE2E2; --red-text: #7F1D1D;
   --amber-bg: #FEF3C7; --amber-text: #78350F;
   --green: #15803D; --green-bg: #DCFCE7; --green-text: #14532D;
-  --blue: #60A5FA;
+  --blue: #60A5FA; --cold: #475569; --cold-2: #334155;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
@@ -169,16 +169,44 @@ summary::-webkit-details-marker { display: none; }
 .badge svg { vertical-align: -3px; margin-right: 2px; }
 .badge.b-heat { background: #F0FDFA; color: #134E4A; }
 .badge.b-heat svg { color: #0F766E; }
-.badge.b-cool { background: #EFF6FF; color: #1E3A8A; }
+.badge.b-cool { background: #F1F5F9; color: #334155; }
 .big-temp { transition: color .4s; }
 /* Actions globales du planning (absence, froid) : petites pilules d'outil dans l'en-tête. */
 .pill.tool { background: var(--soft); border-color: transparent; gap: 6px; color: var(--text); }
 .pill.tool svg { color: var(--accent); }
 .pill.tool.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
-.pill.tool.cold svg { color: #1D4ED8; }
-.pill.tool.on.cold { background: #EFF6FF; border-color: #93C5FD; color: #1E3A8A; }
-.badge.b-cool svg { color: #2563EB; }
+.pill.tool.cold svg { color: #475569; }
+.pill.tool.on.cold { background: #F1F5F9; border-color: #CBD5E1; color: #334155; }
+.badge.b-cool svg { color: #475569; }
 .big-temp .trend { align-self: center; margin-left: 10px; display: inline-flex; }
 .big-temp .trend svg { stroke-width: 2.5; }
 .big-temp .trend.up { color: var(--accent); }
-.big-temp .trend.down { color: #3B82F6; }
+
+/* Animations de l'accueil (v0.13). Couleurs : sarcelle = chauffage et appli, bleu = eau chaude, ardoise = éco et froid. */
+.card.big.thermo { position: relative; overflow: hidden; }
+.card.big.thermo > :not(.bgl) { position: relative; }
+.bgl { position: absolute; inset: 0; pointer-events: none; background-size: 220% 220%; animation: drift 14s ease-in-out infinite; transition: opacity 1.2s ease; }
+.bgl.cold { background-image: linear-gradient(120deg, #DBEAFE, #FFFFFF, #E0E7FF, #F0F9FF, #DBEAFE); }
+.bgl.ok { background-image: linear-gradient(120deg, #99F6E4, #E6FFFA, #BBF7D0, #99F6E4); }
+@keyframes drift { 0%, 100% { background-position: 0% 30%; } 50% { background-position: 100% 70%; } }
+.big-temp { font-variant-numeric: tabular-nums; }
+.odo { display: inline-block; height: 1em; overflow: hidden; vertical-align: top; }
+.odo > span { display: flex; flex-direction: column; transition: transform .6s cubic-bezier(.2, .8, .2, 1); }
+.odo > span > span { height: 1em; display: block; }
+.big-temp .delta { align-self: flex-start; margin: 4px 0 0 8px; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--muted); opacity: 0; animation: deltaFade 1.8s ease forwards; }
+@keyframes deltaFade { 0% { opacity: 0; transform: translateY(6px); } 15% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }
+.badge .dot.ripple { animation: ripple .9s ease-out; }
+@keyframes ripple { 0% { box-shadow: 0 0 0 0 rgba(21, 128, 61, .55); } 100% { box-shadow: 0 0 0 9px rgba(21, 128, 61, 0); } }
+.setpoint { border-radius: 16px; padding: 2px 10px; }
+.setpoint.halo { animation: halo 1s ease-out; }
+@keyframes halo { 0% { box-shadow: 0 0 0 0 rgba(20, 184, 166, .5); } 100% { box-shadow: 0 0 0 14px rgba(20, 184, 166, 0); } }
+.setpoint .v.sp-up { animation: spUp .35s ease-out; }
+.setpoint .v.sp-dn { animation: spDn .35s ease-out; }
+@keyframes spUp { from { transform: translateY(50%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes spDn { from { transform: translateY(-50%); opacity: 0; } to { transform: none; opacity: 1; } }
+.linkdel { display: flex; align-items: center; justify-content: center; gap: 6px; align-self: center; margin: 0 auto 4px; min-height: 44px; padding: 0 16px; border: none; border-radius: 999px; background: none; color: var(--red-text); font-size: 14px; }
+.linkdel.armed { background: var(--red-bg); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .bgl, .odo > span, .big-temp .delta, .badge .dot.ripple, .setpoint.halo, .setpoint .v { animation: none !important; transition: none !important; }
+  .big-temp .delta { opacity: 1; }
+}

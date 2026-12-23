@@ -47,7 +47,9 @@ class Controller:
 
     @property
     def presets(self) -> list[dict]:
-        return self.setting("presets", P.DEFAULT_PRESETS)
+        # Le bleu est réservé à l'eau chaude depuis la v0.13 : l'ancien bleu des consignes passe en ardoise.
+        return [{**p, "color": "#64748B"} if str(p.get("color", "")).upper() == "#60A5FA" else p
+                for p in self.setting("presets", P.DEFAULT_PRESETS)]
 
     @property
     def week(self) -> dict:
