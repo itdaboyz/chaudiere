@@ -75,3 +75,20 @@ def test_spread_ignores_counter_jump():
     # 20 MWh en 15 min : impossible pour une chaudière, ignoré ; la suite est comptée.
     out = spread_hourly([(0, 0), (900, 20_000_000), (4500, 20_005_000)])
     assert sum(out.values()) == pytest.approx(5.0)
+
+
+def test_days_without_consumption_are_listed(tmp_path):
+    db = DB(tmp_path / "t.db")
+    midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    t = (midnight - timedelta(days=4)).timestamp() - 900
+    wh = 0.0
+    while t <= time.time():
+        flat = midnight - timedelta(days=2) <= datetime.fromtimestamp(t).astimezone() < midnight - timedelta(days=1)
+        if not flat:
+            wh += 500
+        db.add_reading("heating", wh, ts=t)
+        t += 3600
+    days = Consumption(db).days(6)
+    zero = [d for d in days if d["date"] == (midnight - timedelta(days=2)).strftime("%Y-%m-%d")]
+    assert zero and zero[0]["heating"] < 0.5 and zero[0]["complete"]  # seul le débord du relevé de minuit
+    assert len(days) == 6  # du jour du 1er relevé (23 h 45) à aujourd'hui

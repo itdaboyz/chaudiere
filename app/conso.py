@@ -93,9 +93,16 @@ class Consumption:
         by_day_t: dict[str, list[float]] = {}
         for h, t in temps.items():
             by_day_t.setdefault(day_key(h), []).append(t)
+        # Tous les jours couverts par les relevés, y compris ceux à 0 kWh (aucune chauffe ce jour-là).
+        all_days = set(per)
+        if first is not None:
+            d = datetime.fromtimestamp(max(first, since)).astimezone().date()
+            while d <= now.date():
+                all_days.add(d.strftime("%Y-%m-%d"))
+                d += timedelta(days=1)
         out = []
-        for day in sorted(per):
-            v = per[day]
+        for day in sorted(all_days):
+            v = per.get(day, {})
             start, end = day_bounds(day)
             heating, dhw = v.get("heating", 0.0), v.get("dhw", 0.0)
             total = heating + dhw if ("heating" in v or "dhw" in v) else v.get("total", 0.0)
