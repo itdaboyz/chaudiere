@@ -223,7 +223,8 @@ function viewHome() {
   // Une grande flèche à côté de la température : ↗ ça chauffe, ↘ ça redescend. Rien quand c'est à température.
   const stopped = !summer && !ab && !offline && st.zone && st.zone.mode === "stop";
   const heatOff = stopped || (!summer && !ab && !offline && st.zone && st.zone.heating_on === false);
-  const arrow = summer || heatOff || st.boiler?.fault || diff == null || offline ? ""
+  const arrow = st.boiler?.fault && !offline ? `<span class="trend" style="color:var(--red)" title="Défaut chaudière" aria-label="Défaut chaudière">${svg("alert", 40)}</span>`
+    : summer || heatOff || diff == null || offline ? ""
     : diff < -0.2 ? `<span class="trend up" title="En chauffe${trend != null && trend > 0.05 ? `, +${num(trend)}°/h` : ""}" aria-label="En chauffe">${svg("up", 40)}</span>`
     : diff > 0.5 ? `<span class="trend down" title="Redescend" aria-label="Redescend">${svg("down", 40)}</span>` : "";
 
@@ -235,11 +236,9 @@ function viewHome() {
   const F = st.boiler?.fault;
   let banners = "";
   if (F) {
-    const water = /pression|eau|remplissage/i.test(F.label || "");
     banners += `<div class="banner err fault" role="alert">
       <div class="row" style="justify-content:flex-start;gap:10px">${svg("alert", 22)}<b style="font-size:16px">Défaut chaudière · code ${esc(F.code)}</b></div>
-      <div>${F.label ? `${esc(F.label)}. ` : ""}La chaudière peut ne plus chauffer tant que le défaut est là${F.since ? ` (depuis ${hm(F.since * 1000)})` : ""}.</div>
-      <div class="small">${water ? "Remets de l'eau dans le circuit (robinet de remplissage sous la chaudière) jusqu'à 1,2 à 1,5 bar à froid, puis fais un reset sur la chaudière. Si la pression rechute, appelle le chauffagiste." : "Note le code et fais un reset sur la chaudière. Si le défaut revient, appelle le chauffagiste."}</div>
+      <div>${F.label ? esc(F.label) : "Défaut non décrit par Atlantic"}${F.since ? ` · depuis ${hm(F.since * 1000)}` : ""}</div>
       <div class="actions"><a href="#/diagnostic" class="pill" style="border-color:var(--red);color:var(--red-text)">Diagnostic</a><a href="#/journal" class="pill" style="border-color:var(--red);color:var(--red-text)">Journal</a></div></div>`;
   }
   banners += dryRunBanner(st);
