@@ -209,3 +209,9 @@ summary::-webkit-details-marker { display: none; }
   .bgl, .odo > span, .big-temp .delta, .badge .dot.ripple, .setpoint.halo, .setpoint .v { animation: none !important; transition: none !important; }
   .big-temp .delta { opacity: 1; }
 }
+
+/* Dérogation : pastille touchable sous la consigne, fenêtre « Jusqu'à quand ? ». */
+.derog { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 12px; border: none; border-radius: 999px; background: var(--violet-bg); color: var(--violet); font-size: 12px; font-weight: 600; }
+.field.big-time { font-size: 26px; font-weight: 700; color: var(--violet); border: 2px solid var(--violet); background: #F5F3FF; border-radius: 16px; min-height: 56px; padding: 0 12px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.grid4 .pill { padding: 0 4px; }

@@ -166,7 +166,7 @@ def _override_end(ov: dict | None) -> float | None:
         return None
     if ov.get("source") == "app":
         return ov["until"]
-    policy = S.db.get_setting("override_policy", "until_slot")
+    policy = S.ctl.override_policy
     if policy == "2h":
         return ov["since"] + 7200
     if policy == "until_slot":
@@ -406,7 +406,8 @@ def put_cold(body: dict = Body(...)) -> dict:
 
 @app.post("/api/setpoint")
 async def setpoint(body: dict = Body(...)) -> dict:
-    return await S.ctl.set_derogation(float(body["temp"]))
+    until = body.get("until")
+    return await S.ctl.set_derogation(float(body["temp"]), None if until is None else float(until))
 
 
 @app.post("/api/back-to-planning")
@@ -498,7 +499,7 @@ def put_settings(body: dict = Body(...)) -> dict:
     for k, v in body.items():
         if k not in SETTINGS_DEFAULTS:
             raise ValueError(f"Réglage inconnu : {k}")
-        if k == "override_policy" and v not in ("until_slot", "2h", "ignore"):
+        if k == "override_policy" and v not in ("until_slot", "2h"):
             raise ValueError("Valeur invalide")
         if k == "short_cycle_per_hour" and not (isinstance(v, (int, float)) and 1 <= v <= 30):
             raise ValueError("Seuil entre 1 et 30 démarrages par heure")

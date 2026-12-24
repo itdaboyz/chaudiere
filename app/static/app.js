@@ -55,6 +55,7 @@ const I = {
   pin: '<path d="M12 21s-7-6-7-12a7 7 0 0 1 14 0c0 6-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  chev: '<path d="m6 9 6 6 6-6"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
   plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>',
@@ -240,7 +241,7 @@ function viewHome() {
   const written = p.level === "eco" ? st.zone.eco : st.zone.comfort;
   const confirmed = !ov && !ab && p.target != null && written != null && Math.abs(written - p.target) < 0.05;
   let note = p.slot ? `« ${esc(p.slot.name)} »` : "";
-  if (ov) note = `<span style="color:var(--violet);font-weight:600">${ov.source === "app" ? "dérogation" : "dérogation au thermostat"}${ov.until ? ` jusqu'à ${hm(ov.until * 1000)}` : ""}</span>`;
+  if (ov) note = `<button class="derog" data-act="derog" aria-label="Choisir la fin de la dérogation">dérogation${ov.until ? ` jusqu'à ${hm(ov.until * 1000)}` : ""}${svg("chev", 14)}</button>`;
   else if (ab) note = "absence";
   else if (p.manual) note = `manuelle jusqu'à ${p.next ? hm(p.next.at) : "—"}`;
   // Rien à dire quand tout va bien : on ne signale que l'attente ou la panne.
@@ -856,7 +857,7 @@ function viewSettings() {
   const st = S.status;
   const s = S.settings || {};
   const pushOn = S.pushState === "on";
-  const pol = s.override_policy;
+  const pol = s.override_policy === "2h" ? "2h" : "until_slot";
   const seg = (v, label) => `<button role="radio" aria-checked="${pol === v}" data-act="policy" data-v="${v}">${label}</button>`;
   const cold = S.planning?.cold || {};
   // Position météo lue dans le compte Cozytouch : rien à régler ; sinon (pas trouvée), choix à la main.
@@ -896,10 +897,10 @@ function viewSettings() {
   </div>
   <div class="row" style="padding:0 4px"><span class="small muted">${pushOn ? "Notifications activées sur cet appareil" : S.pushState === "denied" ? "Notifications bloquées par le navigateur" : "Notifications non activées sur cet appareil"}</span>
     ${pushOn ? `<button class="pill sm" data-act="push-test">Tester</button>` : `<button class="pill sm primary" data-act="push-on">Activer</button>`}</div>
-  <h2 class="sec">Changement au thermostat</h2>
+  <h2 class="sec">Dérogation</h2>
   <div class="card">
-    <div class="row" style="justify-content:flex-start;gap:12px"><span class="ico vio">${svg("thermo")}</span><span style="font-size:15px;flex:1">Respecter un changement fait à la main</span></div>
-    <div class="seg" role="radiogroup" aria-label="Durée">${seg("until_slot", "Jusqu'au créneau")}${seg("2h", "2 h")}${seg("ignore", "Jamais")}</div>
+    <div class="row" style="justify-content:flex-start;gap:12px"><span class="ico vio">${svg("thermo")}</span><span style="font-size:15px;flex:1">Durée d'une dérogation</span></div>
+    <div class="seg" role="radiogroup" aria-label="Durée">${seg("until_slot", "Jusqu'au créneau")}${seg("2h", "2 h")}</div>
     <div class="row"><span style="font-size:14px">Me prévenir</span>${sw("notify_thermostat", s.notify_thermostat, "Me prévenir d'un changement au thermostat")}</div>
   </div>
   <h2 class="sec">${manualPos ? "Absence et météo" : "Absence"}</h2>
@@ -907,7 +908,7 @@ function viewSettings() {
     ${item(tripIcon(), "", "Relancer le chauffage avant le retour", "", `<label class="numwrap"><input style="width:2.4ch" inputmode="numeric" aria-label="Heures" data-num="absence_preheat_h" value="${s.absence_preheat_h}"><span>h</span></label>`)}
     ${manualPos ? item("pin", "", "Position pour la météo", cold.lat != null ? `${num(cold.lat, 2)}, ${num(cold.lon, 2)}` : "non trouvée dans le compte Cozytouch", `<div class="row" style="gap:6px"><button class="pill sm" data-act="city">Ville</button><button class="pill sm" data-act="geo">Ma position</button></div>`) : ""}
   </div>
-  <p class="small muted" style="text-align:center">Chaudière · v0.13.0</p>`;
+  <p class="small muted" style="text-align:center">Chaudière · v0.14.0</p>`;
 }
 
 // -------------------------------------------------------------- fenêtres
@@ -930,6 +931,23 @@ function closeSheet() {
 const stepper = (id, value, unit, label, step = 0.5) =>
   `<div class="row"><span style="font-size:14px;flex:1">${label}</span><div class="row" style="gap:8px"><button class="round sm" aria-label="Moins" data-step="${id}" data-d="-${step}">−</button><label class="numwrap"><input id="${id}" inputmode="decimal" value="${value}" style="width:${String(value).length + 0.1}ch" aria-label="${esc(label)}"><span${unit === "°" ? ' class="deg"' : ""}>${unit}</span></label><button class="round sm" aria-label="Plus" data-step="${id}" data-d="${step}">+</button></div></div>`;
 const val = (id) => parseFloat(String(document.getElementById(id).value).replace(",", "."));
+
+// Fin de la dérogation : un seul champ heure, les boutons ne sont que des raccourcis qui le remplissent.
+function sheetDerog() {
+  const st = S.status;
+  const ov = st.thermostat_override;
+  if (!ov) return;
+  const temp = ov.source === "app" ? ov.temp : st.zone.derogated_target;
+  const nextAt = st.plan?.next?.at;
+  const end = ov.until ? ov.until * 1000 : nextAt || Date.now() + 7200e3;
+  const hhmm = (ms) => hm(ms).replace(/\s/g, "");
+  const quick = [[nextAt, "Créneau"], [Date.now() + 3600e3, "+1 h"], [Date.now() + 7200e3, "+2 h"], [Date.now() + 4 * 3600e3, "+4 h"]].filter(([t]) => t);
+  openSheet("Jusqu'à quand ?", `
+    <div class="row" style="justify-content:center;gap:12px"><label for="dg-time" style="font-size:16px" class="muted">${deg(temp)} jusqu'à</label>
+      <input class="field big-time" type="time" id="dg-time" value="${hhmm(end)}"></div>
+    <div class="grid4">${quick.map(([t, l]) => `<button class="pill sm" data-act="dg-quick" data-t="${hhmm(t)}">${l}</button>`).join("")}</div>`,
+    `<div class="actions"><button class="pill" data-act="close">Annuler</button><button class="pill primary" data-act="dg-save" data-temp="${temp}">Valider</button></div>`);
+}
 
 function sheetAbsence() {
   const a = S.status.absence;
@@ -1077,6 +1095,16 @@ document.addEventListener("click", async (e) => {
     case "reconnect": return act(() => api("/api/reconnect", { method: "POST" }), "Reconnexion en cours");
     case "back": S.pending = null; return act(() => api("/api/back-to-planning", { method: "POST" }), "Retour au planning");
     case "sp": return changeSetpoint(parseFloat(el.dataset.d));
+    case "derog": return sheetDerog();
+    case "dg-quick": document.getElementById("dg-time").value = el.dataset.t; return;
+    case "dg-save": {
+      const [h, m] = (document.getElementById("dg-time").value || "00:00").split(":").map(Number);
+      const d = new Date(); d.setHours(h, m, 0, 0);
+      if (d.getTime() <= Date.now() + 60e3) d.setDate(d.getDate() + 1);
+      const until = Math.round(d.getTime() / 1000);
+      closeSheet();
+      return act(() => api("/api/setpoint", { method: "POST", body: { temp: parseFloat(el.dataset.temp), until } }), `Dérogation jusqu'à ${hm(until * 1000)}`);
+    }
     case "boost":
       if (!confirm(S.status.dhw.boost ? "Arrêter le boost d'eau chaude ?" : "Lancer un boost d'eau chaude ?")) return;
       closeSheet();
