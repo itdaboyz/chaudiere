@@ -46,6 +46,11 @@ class Controller:
         return self.db.get_setting(key, default)
 
     @property
+    def override_policy(self) -> str:
+        """Durée d'une dérogation : 2 h ou jusqu'au prochain créneau (l'ancien « ignore » n'existe plus)."""
+        return "2h" if self.setting("override_policy", "until_slot") == "2h" else "until_slot"
+
+    @property
     def presets(self) -> list[dict]:
         # Le bleu est réservé à l'eau chaude depuis la v0.13 : l'ancien bleu des consignes passe en ardoise.
         return [{**p, "color": "#64748B"} if str(p.get("color", "")).upper() == "#60A5FA" else p
@@ -266,18 +271,34 @@ class Controller:
         self.db.log("info", "thermostat", f"{what}, retour au planning")
         self.kick()
 
-    async def set_derogation(self, temp: float) -> dict:
-        """+/- de l'accueil : dérogation de la chaudière (visible au thermostat) jusqu'au prochain créneau."""
+    async def set_derogation(self, temp: float, until: float | None = None) -> dict:
+        """+/- de l'accueil : dérogation de la chaudière (visible au thermostat).
+
+        Fin choisie dans l'appli (5 min à 24 h), sinon celle d'une dérogation de l'appli déjà en cours,
+        sinon le réglage de durée : 2 h, ou jusqu'au prochain créneau.
+        """
         plan = self.plan()
         now = P.now_local()
         _, start = plan.slot_at(now)
-        nxt = plan.next_change(now)
-        until = nxt[1].timestamp() if nxt else time.time() + 3 * 3600
+        t = time.time()
+        if until is not None:
+            until = float(until)
+            if not t + 300 <= until <= t + 86400 + 60:
+                raise ValueError("Fin de dérogation entre 5 min et 24 h")
+        else:
+            cur = self.setting("thermostat_override")
+            if cur and cur.get("source") == "app" and cur.get("until", 0) > t + 60:
+                until = cur["until"]
+            elif self.override_policy == "2h":
+                until = t + 7200
+            else:
+                nxt = plan.next_change(now)
+                until = nxt[1].timestamp() if nxt else t + 3 * 3600
         temp = round(float(temp) * 2) / 2
         if not 7.0 <= temp <= 28.0:
             raise ValueError("Consigne hors plage (7–28 °C)")
         self.db.set_setting("manual", None)
-        self.db.set_setting("thermostat_override", {"since": time.time(), "slot_start": start.timestamp(), "temp": temp,
+        self.db.set_setting("thermostat_override", {"since": t, "slot_start": start.timestamp(), "temp": temp,
                                                     "source": "app", "until": until})
         res = await self.boiler.send("zone", [("setDerogatedTargetTemperature", [temp]), ("setDerogationOnOffState", ["on"])],
                                      f"Dérogation {temp} °C jusqu'à {P.ts_local(until):%H:%M}")
@@ -289,8 +310,8 @@ class Controller:
         temp = self.derogated_temp()
         ov = {"since": time.time(), "slot_start": start.timestamp(), "temp": temp}
         self.db.set_setting("thermostat_override", ov)
-        policy = self.setting("override_policy", "until_slot")
-        txt = {"until_slot": "respecté jusqu'au prochain créneau", "2h": "respecté pendant 2 h", "ignore": "annulé"}[policy]
+        policy = self.override_policy
+        txt = {"until_slot": "respecté jusqu'au prochain créneau", "2h": "respecté pendant 2 h"}[policy]
         self.db.log("info", "thermostat", f"Consigne changée au thermostat : {temp} °C · {txt}", ov)
         self.notifier.send("thermostat", "Changement au thermostat", f"{temp} °C, {txt}.")
         self.kick()
@@ -542,11 +563,10 @@ class Controller:
             if time.time() >= ov["until"] and not b.recent_command("zone", "setDerogationOnOffState", 300):
                 await b.send("zone", [("setDerogationOnOffState", ["off"])], "Fin de la dérogation, retour au planning")
             return
-        policy = self.setting("override_policy", "until_slot")
+        policy = self.override_policy
         _, start = plan.slot_at(now)
         end = (
-            policy == "ignore"
-            or (policy == "until_slot" and start.timestamp() > ov["slot_start"])
+            (policy == "until_slot" and start.timestamp() > ov["slot_start"])
             or (policy == "2h" and time.time() - ov["since"] > 7200)
         )
         if end and not b.recent_command("zone", "setDerogationOnOffState", 300):

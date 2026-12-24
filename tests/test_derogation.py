@@ -58,3 +58,25 @@ def test_app_derogation_no_thermostat_alert(tmp_path):
     b.states.update({"core:DerogationOnOffState": "off", "io:PassAPCHeatingProfileState": "comfort"})
     asyncio.run(ctl._on_event("states", {"role": "zone", "changed": {"core:DerogationOnOffState": ("on", "off")}}))
     assert ctl.setting("thermostat_override") is None
+
+
+def test_derogation_until_chosen_kept_and_policy(tmp_path):
+    ctl, b = make(tmp_path)
+    t = time.time()
+    res = asyncio.run(ctl.set_derogation(21.0, until=t + 3600))
+    assert abs(res["until"] - (t + 3600)) < 1
+    # +/- ensuite : la fin choisie est gardée
+    res = asyncio.run(ctl.set_derogation(21.5))
+    assert abs(res["until"] - (t + 3600)) < 1
+    # hors bornes
+    for bad in (t + 60, t + 2 * 86400):
+        try:
+            asyncio.run(ctl.set_derogation(21.0, until=bad))
+            assert False
+        except ValueError:
+            pass
+    # réglage « 2 h » : défaut d'une nouvelle dérogation
+    ctl.db.set_setting("thermostat_override", None)
+    ctl.db.set_setting("override_policy", "2h")
+    res = asyncio.run(ctl.set_derogation(21.0))
+    assert abs(res["until"] - (time.time() + 7200)) < 5
